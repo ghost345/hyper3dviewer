@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { Viewer, HDRIS, type ViewMode } from './viewer';
+import { Viewer, HDRIS, type ViewMode, type MapSlot } from './viewer';
 import { loadModel, loadTexture, MODEL_EXTS, IMAGE_EXTS, extOf, type Source } from './loaders';
 import { TexMode } from './shaderPatch';
 import { platform } from './platform';
@@ -26,7 +26,7 @@ function busy(text: string | null) {
   if (text) $('busy-text').textContent = text;
 }
 const fmt = (v: number, d = 2) => (Math.abs(v) >= 1000 ? v.toFixed(0) : v.toPrecision(Math.max(d, 3)).replace(/\.?0+$/, ''));
-const fmtInt = (n: number) => n.toLocaleString('ru-RU');
+const fmtInt = (n: number) => n.toLocaleString('en-US');
 
 // ------------------------------------------------------------------ tabs (open documents)
 let currentPath: string | null = null;
@@ -93,14 +93,14 @@ function renderTabs() {
   const el = $('tabs');
   el.innerHTML = '';
   if (!docs.length) {
-    el.innerHTML = '<span id="file-name">Перетащите модель или текстуру в окно</span>';
+    el.innerHTML = '<span id="file-name">Drop a model or texture here</span>';
     return;
   }
   for (const d of docs) {
     const t = document.createElement('div');
     t.className = 'tab' + (d === active ? ' on' : '');
     t.title = d.path ?? d.name;
-    t.innerHTML = '<span></span><button class="x" title="Закрыть (Ctrl+W)">×</button>';
+    t.innerHTML = '<span></span><button class="x" title="Close (Ctrl+W)">×</button>';
     (t.firstChild as HTMLElement).textContent = d.name;
     t.onclick = (e) => {
       if ((e.target as HTMLElement).classList.contains('x')) closeDoc(d);
@@ -127,12 +127,12 @@ const recentMenu = $('recent-menu');
 function renderRecent() {
   const list = recent();
   recentMenu.innerHTML = '';
-  if (!list.length) { recentMenu.innerHTML = '<div class="it dis">Пока пусто</div>'; return; }
+  if (!list.length) { recentMenu.innerHTML = '<div class="it dis">Nothing yet</div>'; return; }
   for (const r of list) {
     const it = document.createElement('div');
     const canOpen = !!r.path && platform.isDesktop;
     it.className = 'it' + (canOpen ? '' : ' dis');
-    it.title = r.path ?? 'В браузере файл нужно перетащить заново';
+    it.title = r.path ?? 'Drop the file again in the browser version';
     it.textContent = r.name;
     const small = document.createElement('small');
     small.textContent = r.path ? r.path.replace(/[\\/][^\\/]*$/, '') : '';
@@ -144,7 +144,7 @@ function renderRecent() {
   recentMenu.appendChild(hr);
   const clr = document.createElement('div');
   clr.className = 'it';
-  clr.textContent = 'Очистить список';
+  clr.textContent = 'Clear list';
   clr.onclick = () => { clearRecent(); renderRecent(); };
   recentMenu.appendChild(clr);
 }
@@ -157,7 +157,7 @@ export async function openSource(src: Source, path: string | null = null) {
   const ext = extOf(src.name);
   try {
     if (IMAGE_EXTS.includes(ext)) {
-      busy('Текстура…');
+      busy('Texture…');
       const t = await loadTexture(src, viewer.renderer);
       viewer.setUserTexture(t);
       if (viewer.texMode === TexMode.Material || !viewer.loaded) setTexMode(TexMode.User);
@@ -166,7 +166,7 @@ export async function openSource(src: Source, path: string | null = null) {
       const key = path ?? src.name;
       const open = docs.find((d) => d.key === key);
       if (open && path) { activate(open); return; }
-      busy('Загрузка ' + src.name + '…');
+      busy('Loading ' + src.name + '…');
       const t0 = performance.now();
       const l = await loadModel(src, viewer.renderer);
       const doc: Doc = { id: ++docSeq, name: src.name, key, path, src, loaded: l, state: loadState(key) };
@@ -177,24 +177,29 @@ export async function openSource(src: Source, path: string | null = null) {
       pushRecent(src.name, path);
       l.settled.then(() => { if (active === doc) viewer.onChange(); });
       setTimeout(() => { if (active === doc) { renderInfo(); } }, 2500);
-      toast(`${src.name}: ${((performance.now() - t0) / 1000).toFixed(2)} с`, true);
+      toast(`${src.name}: ${((performance.now() - t0) / 1000).toFixed(2)} s`, true);
     }
   } catch (e: any) {
     console.error(e);
-    toast(`Не удалось открыть ${src.name}: ${e?.message ?? e}`);
+    toast(`Cannot open ${src.name}: ${e?.message ?? e}`);
   } finally {
     busy(null);
   }
 }
 
-function openFileList(files: File[]) {
+function openFileList(files: File[], pos?: { x: number; y: number }) {
   if (!files.length) return;
   const map = new Map<string, string>();
   for (const f of files) map.set(f.name.toLowerCase(), URL.createObjectURL(f));
   const model = files.find((f) => MODEL_EXTS.includes(extOf(f.name)) && !['mtl', 'bin'].includes(extOf(f.name)));
   const image = files.find((f) => IMAGE_EXTS.includes(extOf(f.name)));
   const main = model ?? image;
-  if (!main) return toast('Формат не поддерживается: ' + files[0].name);
+  if (!main) return toast('Unsupported format: ' + files[0].name);
+  // An image dropped onto an open model: ask which material slot it goes to
+  if (!model && image && viewer.loaded && pos) {
+    askSlot({ name: image.name, url: map.get(image.name.toLowerCase())!, files: map }, pos);
+    return;
+  }
   openSource({ name: main.name, url: map.get(main.name.toLowerCase())!, files: map });
   // A model + texture dropped together: also apply the texture
   if (model && image && files.length === 2) {
@@ -237,16 +242,69 @@ window.addEventListener('dragleave', (e) => { if (!e.relatedTarget) drop.hidden 
 window.addEventListener('drop', (e) => {
   e.preventDefault();
   drop.hidden = true;
-  if (e.dataTransfer?.files.length) openFileList([...e.dataTransfer.files]);
+  if (e.dataTransfer?.files.length) openFileList([...e.dataTransfer.files], { x: e.clientX, y: e.clientY });
 });
-platform.onDrop?.((paths, hovering) => {
+platform.onDrop?.((paths, hovering, pos) => {
   drop.hidden = !hovering;
   if (hovering || !paths.length) return;
   const model = paths.find((p) => MODEL_EXTS.includes(extOf(p)));
   const images = paths.filter((p) => IMAGE_EXTS.includes(extOf(p)));
   if (model) openPath(model);
+  else if (images.length && viewer.loaded && pos) {
+    const name = images[0].split(/[\\/]/).pop()!;
+    askSlot({ name, url: platform.fileUrl(images[0]) }, pos);
+    return;
+  }
   if (images.length && (!model || paths.length === 2)) openPath(images[0]);
 });
+
+// ------------------------------------------------------------------ drop texture into a material slot
+const SLOTS: [MapSlot | 'preview', string][] = [
+  ['map', 'Base color'], ['normalMap', 'Normal'], ['roughnessMap', 'Roughness'], ['metalnessMap', 'Metallic'],
+  ['aoMap', 'Ambient occlusion'], ['emissiveMap', 'Emissive'], ['alphaMap', 'Opacity'], ['bumpMap', 'Bump / height'],
+  ['preview', 'Preview only (Custom mode)'],
+];
+const slotMenu = $('slot-menu');
+function askSlot(src: Source, pos: { x: number; y: number }) {
+  const target = viewer.selObject ? `“${viewer.selObject.name || 'selection'}”` : 'all materials';
+  slotMenu.innerHTML = '';
+  const hd = document.createElement('div');
+  hd.className = 'hd';
+  hd.textContent = `${src.name} → ${target}`;
+  slotMenu.appendChild(hd);
+  for (const [slot, label] of SLOTS) {
+    const it = document.createElement('div');
+    it.className = 'it';
+    it.textContent = label;
+    it.onclick = async () => {
+      slotMenu.hidden = true;
+      if (slot === 'preview') return openSource(src);
+      busy('Texture…');
+      try {
+        // glTF materials sample textures V-down; everything else V-up
+        const t = await loadTexture(src, viewer.renderer, !viewer.loaded?.flipV);
+        const n = viewer.assignMap(t, slot);
+        toast(`${label}: ${src.name} → ${n} material${n === 1 ? '' : 's'}`, true);
+      } catch (e: any) {
+        toast(`Cannot open ${src.name}: ${e?.message ?? e}`);
+      } finally {
+        busy(null);
+      }
+    };
+    slotMenu.appendChild(it);
+  }
+  const cancel = document.createElement('div');
+  cancel.className = 'it dis';
+  cancel.textContent = 'Cancel (Esc)';
+  cancel.onclick = () => (slotMenu.hidden = true);
+  slotMenu.appendChild(document.createElement('hr'));
+  slotMenu.appendChild(cancel);
+  slotMenu.hidden = false;
+  const r = slotMenu.getBoundingClientRect();
+  slotMenu.style.left = Math.min(pos.x, innerWidth - r.width - 8) + 'px';
+  slotMenu.style.top = Math.min(pos.y, innerHeight - r.height - 8) + 'px';
+}
+window.addEventListener('pointerdown', (e) => { if (!slotMenu.hidden && !slotMenu.contains(e.target as Node)) slotMenu.hidden = true; });
 
 // ------------------------------------------------------------------ UI wiring
 function segOn(id: string, attr: string, value: string) {
@@ -304,12 +362,45 @@ matView.onchange = () => { viewer.setMatView(+matView.value); saveActive(); };
 for (const [id, k] of [['chk-seams', 'seams'], ['chk-issues', 'issues'], ['chk-normals', 'normals'], ['chk-tangents', 'tangents'], ['chk-skeleton', 'skeleton']] as const) {
   const c = $<HTMLInputElement>(id);
   c.onchange = () => {
-    if (k === 'issues' || k === 'seams') busy('Анализ UV…');
+    if (k === 'issues' || k === 'seams') busy('Analyzing UVs…');
     // let the spinner paint before the (synchronous) analysis
     setTimeout(() => { try { viewer.setInspect(k, c.checked); } finally { busy(null); } }, 16);
   };
 }
 $('btn-isolate').onclick = () => tree.isolateSelected();
+$('seg-shade').onclick = (e) => {
+  const v = (e.target as HTMLElement).dataset.shade;
+  if (v) viewer.setWireDisplay(v === 'wire');
+};
+const chkGizmo = $<HTMLInputElement>('chk-gizmo');
+chkGizmo.onchange = () => { viewer.showGizmo = chkGizmo.checked; $('nav').classList.toggle('hidden', !chkGizmo.checked); viewer.invalidate(); };
+
+// Blender-like navigation widgets: drag the gizmo to orbit, click an axis to snap; drag hand/zoom buttons
+function dragTool(el: HTMLElement, onMove: (dx: number, dy: number) => void, onClick?: (e: PointerEvent) => void) {
+  el.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    el.setPointerCapture(e.pointerId);
+    let lx = e.clientX, ly = e.clientY, moved = 0;
+    const move = (ev: PointerEvent) => {
+      const dx = ev.clientX - lx, dy = ev.clientY - ly;
+      lx = ev.clientX; ly = ev.clientY;
+      moved += Math.abs(dx) + Math.abs(dy);
+      if (moved > 3) onMove(dx, dy);
+    };
+    const up = (ev: PointerEvent) => {
+      el.removeEventListener('pointermove', move);
+      el.removeEventListener('pointerup', up);
+      if (moved <= 3) onClick?.(ev);
+      saveActive();
+    };
+    el.addEventListener('pointermove', move);
+    el.addEventListener('pointerup', up);
+  });
+}
+dragTool($('nav-gizmo'), (dx, dy) => viewer.orbitBy(dx, dy), (e) => viewer.gizmoClick(e));
+dragTool($('nav-pan'), (dx, dy) => viewer.panBy(dx, dy));
+dragTool($('nav-zoom'), (_dx, dy) => viewer.zoomBy(dy));
+$('nav-frame').onclick = () => viewer.frame();
 $('btn-showall').onclick = () => tree.showAll();
 
 // animation bar
@@ -327,7 +418,7 @@ function animLoop() {
   if (dur > 0 && !scrubbing) {
     animTime.value = String((t % dur) / dur);
   }
-  $('anim-t').textContent = (dur > 0 ? (t % dur) : 0).toFixed(2) + ' с';
+  $('anim-t').textContent = (dur > 0 ? (t % dur) : 0).toFixed(2) + ' s';
   requestAnimationFrame(animLoop);
 }
 animLoop();
@@ -352,9 +443,9 @@ viewer.renderer.domElement.addEventListener('pointermove', (e) => {
     const udim = m.uv && m.uv.x >= 0 && m.uv.y >= 0 ? 1001 + Math.floor(m.uv.x) + Math.floor(m.uv.y) * 10 : '-';
     measure.textContent =
       `UV  ${m.uv ? m.uv.x.toFixed(3) + ', ' + m.uv.y.toFixed(3) : '-'}   UDIM ${udim}\n` +
-      `${fmt(perMeter * viewer.texRes)} px/м @${viewer.texRes}\n` +
-      `1 тайл = ${fmt(1 / perMeter)} м\n` +
-      `к среднему: ${fmt(m.ratio / (viewer.stats?.median || 1))}×`;
+      `${fmt(perMeter * viewer.texRes)} px/m @${viewer.texRes}\n` +
+      `1 tile = ${fmt(1 / perMeter)} m\n` +
+      `vs. median: ${fmt(m.ratio / (viewer.stats?.median || 1))}×`;
   });
   mq = e;
 });
@@ -365,17 +456,17 @@ chkMeasure.onchange = () => { if (!chkMeasure.checked) measure.hidden = true; };
 function renderStats() {
   const s = viewer.stats;
   const el = $('uv-stats');
-  if (!s || !s.total.tris) { el.textContent = viewer.loaded ? 'Нет UV-координат' : ''; return; }
+  if (!s || !s.total.tris) { el.textContent = viewer.loaded ? 'No UV coordinates' : ''; return; }
   const u = viewer.units, res = viewer.texRes;
   const line = (st: typeof s.total) => {
     const perM = st.ratio / u;
-    return `${fmt(perM * res)} px/м · 1 тайл = ${fmt(1 / perM)} м`;
+    return `${fmt(perM * res)} px/m · 1 tile = ${fmt(1 / perM)} m`;
   };
   const tiles = [...s.total.tiles].sort();
-  let txt = `<b>Средняя плотность</b>\n${line(s.total)}\nмедиана ${fmt((s.median / u) * res)} px/м\n` +
+  let txt = `<b>Average density</b>\n${line(s.total)}\nmedian ${fmt((s.median / u) * res)} px/m\n` +
     `UDIM: ${tiles.length > 6 ? tiles.slice(0, 6).join(', ') + '…' : tiles.join(', ') || '-'}\n`;
   if (s.meshes.length > 1) {
-    txt += '\n<b>По объектам</b>\n';
+    txt += '\n<b>Per object</b>\n';
     for (const m of s.meshes.slice(0, 30)) txt += `${m.name.slice(0, 18).padEnd(18)} ${fmt((m.ratio / u) * res)}\n`;
   }
   el.innerHTML = txt;
@@ -400,14 +491,14 @@ function renderInfo() {
   }
   const size = viewer.bounds().getSize(new THREE.Vector3());
   el.textContent =
-    `Объектов   ${fmtInt(viewer.meshes.length)}\nТреуг.     ${fmtInt(Math.round(tris))}\nВершин     ${fmtInt(verts)}\n` +
-    `Материалов ${mats.size}\nТекстур    ${texs.size}\n` + (bones ? `Костей     ${bones}\n` : '') +
-    `Анимаций   ${l.clips.length}\nUV-каналов ${viewer.uvChannels.length}\n` +
-    `Размер     ${fmt(size.x)} × ${fmt(size.y)} × ${fmt(size.z)}`;
+    `Objects    ${fmtInt(viewer.meshes.length)}\nTriangles  ${fmtInt(Math.round(tris))}\nVertices   ${fmtInt(verts)}\n` +
+    `Materials  ${mats.size}\nTextures   ${texs.size}\n` + (bones ? `Bones      ${bones}\n` : '') +
+    `Clips      ${l.clips.length}\nUV sets    ${viewer.uvChannels.length}\n` +
+    `Size       ${fmt(size.x)} × ${fmt(size.y)} × ${fmt(size.z)}`;
   if (l.missing.length) {
     const w = document.createElement('div');
     w.className = 'warn';
-    w.textContent = `\nНе найдены текстуры (${l.missing.length}):\n` + l.missing.slice(0, 20).join('\n') + (l.missing.length > 20 ? '\n…' : '');
+    w.textContent = `\nMissing textures (${l.missing.length}):\n` + l.missing.slice(0, 20).join('\n') + (l.missing.length > 20 ? '\n…' : '');
     el.appendChild(w);
   }
 }
@@ -418,20 +509,22 @@ function renderInspect() {
   if (!s) { el.textContent = ''; return; }
   const pct = (n: number) => (s.tris ? ((100 * n) / s.tris).toFixed(1) : '0') + '%';
   el.textContent =
-    `Швов (рёбер)   ${fmtInt(s.seamEdges)}\nОткрытых краёв ${fmtInt(s.borderEdges)}\n` +
-    `Перекрытия     ${fmtInt(s.overlapped)} треуг. (${pct(s.overlapped)})\nПеревёрнутые   ${fmtInt(s.flipped)} треуг. (${pct(s.flipped)})`;
+    `Seam edges     ${fmtInt(s.seamEdges)}\nOpen borders   ${fmtInt(s.borderEdges)}\n` +
+    `Overlapping    ${fmtInt(s.overlapped)} tris (${pct(s.overlapped)})\nFlipped        ${fmtInt(s.flipped)} tris (${pct(s.flipped)})`;
 }
 
 let lastLoaded: unknown = null;
 viewer.onChange = () => {
   segOn('seg-view', 'view', viewer.view);
+  segOn('seg-shade', 'shade', viewer.wireDisplay ? 'wire' : 'solid');
+  $('nav').classList.toggle('hidden', !viewer.showGizmo || viewer.view === 'plane');
   segOn('seg-tex', 'tex', String(viewer.texMode));
   $('anim').hidden = !viewer.loaded?.clips.length;
   animPlay.textContent = viewer.playing ? '❚❚' : '▶';
   if (viewer.loaded !== lastLoaded) {
     lastLoaded = viewer.loaded;
     uvSel.innerHTML = (viewer.uvChannels.length ? viewer.uvChannels : ['uv']).map((n, i) => `<option value="${n}">UV ${i} (${n})</option>`).join('');
-    animClip.innerHTML = (viewer.loaded?.clips ?? []).map((c, i) => `<option value="${i}">${c.name || 'Клип ' + (i + 1)}</option>`).join('');
+    animClip.innerHTML = (viewer.loaded?.clips ?? []).map((c, i) => `<option value="${i}">${c.name || 'Clip ' + (i + 1)}</option>`).join('');
     renderInfo();
   }
   uvSel.value = viewer.uvChannel;
@@ -449,8 +542,20 @@ window.addEventListener('keydown', (e) => {
   if (e.ctrlKey && e.key.toLowerCase() === 'o') { e.preventDefault(); $('btn-open').click(); return; }
   if (e.ctrlKey && e.key === 'Tab') { e.preventDefault(); cycleTab(e.shiftKey ? -1 : 1); return; }
   if (e.ctrlKey && e.key.toLowerCase() === 'w') { e.preventDefault(); if (active) closeDoc(active); return; }
+  if (e.key === 'Escape') { slotMenu.hidden = true; recentMenu.hidden = true; return; }
+  // Blender numpad views: 1 front, 3 right, 7 top (Ctrl = opposite side), . frame selection
+  const np: Record<string, [number, number, number]> = { Numpad1: [0, 0, 1], Numpad3: [1, 0, 0], Numpad7: [0, 1, 0] };
+  if (np[e.code]) {
+    const d = np[e.code], s = e.ctrlKey ? -1 : 1;
+    viewer.viewAxis(new THREE.Vector3(d[0] * s, d[1] * s, d[2] * s));
+    e.preventDefault();
+    return;
+  }
+  if (e.code === 'NumpadDecimal') { if (viewer.selObject) viewer.frameObject(viewer.selObject); else viewer.frame(); e.preventDefault(); return; }
   if (e.ctrlKey || e.altKey || e.metaKey) return;
   const k = e.key.toLowerCase();
+  if (k === 'z' && e.shiftKey) { viewer.setWireDisplay(!viewer.wireDisplay); e.preventDefault(); return; }
+  if (e.key === 'Home') { viewer.frame(); e.preventDefault(); return; }
   if (k === 'u') setView(viewer.view === 'uv' ? 'model' : 'uv');
   else if (k === 'm') setView('model');
   else if (k === 'p') setView(viewer.view === 'plane' ? 'model' : 'plane');

@@ -85,7 +85,7 @@ function forEachTri(g: THREE.BufferGeometry, fn: (a: number, b: number, c: numbe
 export function computeUVStats(meshes: THREE.Mesh[]): { meshes: MeshUVStats[]; median: number; total: MeshUVStats } {
   const all: MeshUVStats[] = [];
   const samples: { r: number; w: number }[] = [];
-  const total: MeshUVStats = { name: 'Всего', worldArea: 0, uvArea: 0, ratio: 0, tris: 0, outside: false, tiles: new Set() };
+  const total: MeshUVStats = { name: 'Total', worldArea: 0, uvArea: 0, ratio: 0, tris: 0, outside: false, tiles: new Set() };
   for (const m of meshes) {
     const g = m.geometry;
     const pos = g.getAttribute('position');

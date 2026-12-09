@@ -35,7 +35,7 @@ export function makeManager(src: Source, missing: string[] = []): THREE.LoadingM
   let done: () => void = () => {};
   const settled = new Promise<void>((r) => (done = r));
   const mgr = new THREE.LoadingManager(() => done(), undefined, (url) => {
-    const name = url.startsWith('blob:') || url.startsWith('data:') ? 'встроенный файл' : decodeURIComponent(url.split(/[?#]/)[0].split(/[\\/]/).pop() || url);
+    const name = url.startsWith('blob:') || url.startsWith('data:') ? 'embedded file' : decodeURIComponent(url.split(/[?#]/)[0].split(/[\\/]/).pop() || url);
     if (!missing.includes(name)) missing.push(name);
   });
   (mgr as any).settled = settled;
@@ -53,7 +53,7 @@ export function makeManager(src: Source, missing: string[] = []): THREE.LoadingM
 
 async function bytes(url: string): Promise<ArrayBuffer> {
   const r = await fetch(url);
-  if (!r.ok) throw new Error(`Не удалось прочитать файл (${r.status})`);
+  if (!r.ok) throw new Error(`Cannot read file (${r.status})`);
   return r.arrayBuffer();
 }
 
@@ -126,7 +126,7 @@ async function loadOCCT(src: Source, ext: string): Promise<Raw> {
   const data = new Uint8Array(await bytes(src.url));
   const params = { linearUnit: 'millimeter', linearDeflectionType: 'bounding_box_ratio', linearDeflection: 0.001, angularDeflection: 0.5 };
   const res = ext.startsWith('st') ? occt.ReadStepFile(data, params) : ext.startsWith('ig') ? occt.ReadIgesFile(data, params) : occt.ReadBrepFile(data, params);
-  if (!res.success) throw new Error('OCCT не смог прочитать файл');
+  if (!res.success) throw new Error('OCCT could not read the file');
   const group = new THREE.Group();
   const build = (node: any, parent: THREE.Object3D) => {
     const g = new THREE.Group();
@@ -173,7 +173,7 @@ function loadScript(src: string) {
     const s = document.createElement('script');
     s.src = src;
     s.onload = () => ok();
-    s.onerror = () => fail(new Error('Не удалось загрузить ' + src));
+    s.onerror = () => fail(new Error('Failed to load ' + src));
     document.head.appendChild(s);
   });
 }
@@ -215,7 +215,7 @@ export async function loadModel(src: Source, renderer: THREE.WebGLRenderer): Pro
       const mats = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
       for (const m of mats) for (const k in m) {
         const t = m[k];
-        if (t?.isTexture && !t.image && !t.isRenderTargetTexture && !missing.includes(t.name || k)) missing.push(`${m.name || 'материал'}: ${k}`);
+        if (t?.isTexture && !t.image && !t.isRenderTargetTexture && !missing.includes(t.name || k)) missing.push(`${m.name || 'material'}: ${k}`);
       }
     });
   });
@@ -372,8 +372,11 @@ async function loadRaw(src: Source, renderer: THREE.WebGLRenderer, mgr: THREE.Lo
   }
 }
 
-/** Load an image file into a texture (sRGB for LDR, linear for HDR). */
-export async function loadTexture(src: Source, renderer: THREE.WebGLRenderer): Promise<THREE.Texture> {
+/**
+ * Load an image file into a texture (sRGB for LDR, linear for HDR).
+ * `vUp` (default) samples with V up like Blender/Maya/OBJ/FBX/USD; pass false for glTF materials.
+ */
+export async function loadTexture(src: Source, renderer: THREE.WebGLRenderer, vUp = true): Promise<THREE.Texture> {
   const ext = extOf(src.name);
   const mgr = makeManager(src);
   let t: THREE.Texture;
@@ -400,12 +403,13 @@ export async function loadTexture(src: Source, renderer: THREE.WebGLRenderer): P
     t.colorSpace = THREE.SRGBColorSpace;
   } else {
     const blob = await (await fetch(src.url)).blob();
-    const bmp = await createImageBitmap(blob, { imageOrientation: 'flipY', premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+    const bmp = await createImageBitmap(blob, { imageOrientation: vUp ? 'flipY' : 'from-image', premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
     t = new THREE.Texture(bmp as any);
     t.flipY = false;
     t.colorSpace = THREE.SRGBColorSpace;
     t.needsUpdate = true;
   }
+  if (!(t as any).isCompressedTexture && !(t instanceof THREE.Texture && t.image instanceof ImageBitmap)) t.flipY = vUp;
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.anisotropy = renderer.capabilities.getMaxAnisotropy();
   t.name = src.name;

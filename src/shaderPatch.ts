@@ -173,7 +173,7 @@ vec3 h3tex( vec2 uv, inout float alpha ) {
     alpha *= t.a;
     return t.rgb;
   }
-  return vec3( 0.7 ); // clay
+  return h3lin( vec3( 0.72, 0.47, 0.34 ) ); // clay: warm terracotta
 }
 `;
 

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { ViewHelper } from 'three/examples/jsm/helpers/ViewHelper.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
 import { U, TexMode, ensureViewAttributes, patchMaterial, makeLabelAtlas } from './shaderPatch';
@@ -10,6 +11,7 @@ import { VertexNormalsHelper } from 'three/examples/jsm/helpers/VertexNormalsHel
 import { VertexTangentsHelper } from 'three/examples/jsm/helpers/VertexTangentsHelper.js';
 
 export interface CameraState { pos: number[]; target: number[] }
+export type MapSlot = 'map' | 'normalMap' | 'roughnessMap' | 'metalnessMap' | 'aoMap' | 'emissiveMap' | 'alphaMap' | 'bumpMap';
 
 interface DocRT {
   meshes: THREE.Mesh[];
@@ -28,12 +30,12 @@ interface DocRT {
 export type ViewMode = 'model' | 'uv' | 'plane';
 
 export const HDRIS = [
-  { id: 'studio', name: 'Студия (процедурная)', file: '' },
-  { id: 'venice', name: 'Закат, Венеция', file: 'hdri/venice_sunset_1k.hdr' },
-  { id: 'quarry', name: 'Карьер, день', file: 'hdri/quarry_01_1k.hdr' },
-  { id: 'spruit', name: 'Рассвет, поле', file: 'hdri/spruit_sunrise_1k.hdr' },
-  { id: 'overpass', name: 'Город, пасмурно', file: 'hdri/pedestrian_overpass_1k.hdr' },
-  { id: 'night', name: 'Ночь', file: 'hdri/moonless_golf_1k.hdr' },
+  { id: 'studio', name: 'Studio (procedural)', file: '' },
+  { id: 'venice', name: 'Venice sunset', file: 'hdri/venice_sunset_1k.hdr' },
+  { id: 'quarry', name: 'Quarry, day', file: 'hdri/quarry_01_1k.hdr' },
+  { id: 'spruit', name: 'Sunrise, field', file: 'hdri/spruit_sunrise_1k.hdr' },
+  { id: 'overpass', name: 'City overcast', file: 'hdri/pedestrian_overpass_1k.hdr' },
+  { id: 'night', name: 'Night', file: 'hdri/moonless_golf_1k.hdr' },
 ];
 
 const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
@@ -62,6 +64,7 @@ export class Viewer {
   private showGrid = true;
   private udimLines: THREE.LineSegments;
   private wireMat: THREE.MeshBasicMaterial;
+  private selWireMat: THREE.MeshBasicMaterial;
   wires: THREE.Mesh[] = [];
   private plane: THREE.Mesh;
   private planeUniforms: typeof U;
@@ -76,6 +79,8 @@ export class Viewer {
   private bgMode = 'dark';
   private savedCam: { pos: THREE.Vector3; target: THREE.Vector3 } | null = null;
 
+  viewHelper: ViewHelper;
+  showGizmo = true;
   mixer: THREE.AnimationMixer | null = null;
   action: THREE.AnimationAction | null = null;
   playing = false;
@@ -94,6 +99,11 @@ export class Viewer {
     this.controls.dampingFactor = 0.15;
     this.controls.zoomToCursor = true;
     this.controls.addEventListener('change', () => (this.dirty = true));
+    // Blender-style mouse: MMB orbit, Shift+MMB pan (OrbitControls pans on rotate+Shift), wheel zoom
+    this.controls.mouseButtons.MIDDLE = THREE.MOUSE.ROTATE;
+    this.viewHelper = new ViewHelper(this.camera, canvas);
+    this.viewHelper.location = { top: 46, right: 8, bottom: 0, left: null };
+    this.viewHelper.setLabels('X', 'Y', 'Z');
     this.scene.add(this.content);
     this.scene.background = new THREE.Color(0x1b1c20);
 
@@ -101,6 +111,8 @@ export class Viewer {
 
     this.wireMat = new THREE.MeshBasicMaterial({ wireframe: true, color: 0x0b0b0b, transparent: true, depthWrite: false, toneMapped: false });
     patchMaterial(this.wireMat, { mode: 'wire' });
+    this.selWireMat = new THREE.MeshBasicMaterial({ wireframe: true, color: 0xffa31a, transparent: true, depthWrite: false, toneMapped: false });
+    patchMaterial(this.selWireMat, { mode: 'wire' });
 
     this.udimLines = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false }));
     this.udimLines.matrixAutoUpdate = false;
@@ -198,6 +210,9 @@ export class Viewer {
     else this.setGrid(this.bounds().getBoundingSphere(new THREE.Sphere()).radius, this.bounds().min.y);
     if (this.view === 'plane') this.setView('model', true);
     else if (this.view === 'uv') this.layoutUV();
+    this.selected.clear();
+    this.selObject = null;
+    for (const m of this.meshes) for (const mat of Array.isArray(m.material) ? m.material : [m.material]) mat.visible = !this.wireDisplay;
     this.updateWireVis();
     this.refreshInspection();
     this.dirty = true;
@@ -271,10 +286,17 @@ export class Viewer {
   private updateWireVis() {
     const m = U.uMorph.value;
     const on = this.view !== 'plane' && (m > 0.001 ? this.wireInUV : this.wireOnModel);
-    for (const w of this.wires) w.visible = on && w.parent!.visible;
+    const showAll = on || (this.wireDisplay && this.view !== 'plane');
+    for (const w of this.wires) {
+      const sel = this.selected.has(w.parent as THREE.Mesh);
+      w.material = sel ? this.selWireMat : this.wireMat;
+      w.renderOrder = sel ? 2 : 1;
+      w.visible = (showAll || (sel && this.view !== 'plane')) && w.parent!.visible;
+    }
     // accent-blue wire on the model (readable on both dark and light materials), light wire on the layout
     this.wireMat.color.setRGB(0.25, 0.6, 1.0).lerp(new THREE.Color(0.88, 0.88, 0.88), m);
-    U.uWireOpacity.value = m > 0.001 ? 0.7 : 0.75;
+    if (this.wireDisplay && m < 0.001) this.wireMat.color.setRGB(0.75, 0.8, 0.88);
+    U.uWireOpacity.value = this.wireDisplay ? 0.55 : m > 0.001 ? 0.7 : 0.75;
     for (const h of this.helpers) if (h.userData.h3modelOnly) h.visible = m < 0.001 && this.view === 'model';
   }
 
@@ -428,19 +450,30 @@ export class Viewer {
     this.onChange();
   }
 
-  /** Bounding-box highlight for the object picked in the tree. */
-  private selBox: THREE.Box3Helper | null = null;
+  /** Selected meshes are drawn with a highlighted wireframe (works in UV view too). */
+  selected = new Set<THREE.Mesh>();
+  selObject: THREE.Object3D | null = null;
   select(o: THREE.Object3D | null) {
-    if (this.selBox) { this.scene.remove(this.selBox); this.selBox.dispose(); this.selBox = null; }
-    if (o) {
-      const b = new THREE.Box3().setFromObject(o, true);
-      if (!b.isEmpty()) {
-        this.selBox = new THREE.Box3Helper(b, 0xffc640);
-        this.selBox.userData.h3helper = true;
-        this.scene.add(this.selBox);
-      }
-    }
+    this.selected.clear();
+    this.selObject = o;
+    o?.traverse((x) => { if ((x as THREE.Mesh).isMesh && !x.userData.h3helper) this.selected.add(x as THREE.Mesh); });
+    this.updateWireVis();
     this.dirty = true;
+  }
+
+  /** See-through wireframe display without surfaces. */
+  wireDisplay = false;
+  setWireDisplay(v: boolean) {
+    this.wireDisplay = v;
+    for (const m of this.meshes) {
+      const mats = Array.isArray(m.material) ? m.material : [m.material];
+      for (const mat of mats) mat.visible = !v;
+    }
+    this.wireMat.depthTest = !v;
+    this.selWireMat.depthTest = !v;
+    this.updateWireVis();
+    this.dirty = true;
+    this.onChange();
   }
 
   frameObject(o: THREE.Object3D) {
@@ -471,6 +504,75 @@ export class Viewer {
     this.camera.updateProjectionMatrix();
     this.controls.update();
     this.dirty = true;
+  }
+
+  /**
+   * Puts a texture into a material slot of the selected meshes (all meshes if nothing is selected).
+   * Texture orientation must already match the model's UV convention.
+   */
+  assignMap(tex: THREE.Texture, slot: MapSlot): number {
+    const targets = this.selected.size ? [...this.selected] : this.meshes;
+    const mats = new Set<THREE.Material>();
+    for (const m of targets) for (const mat of Array.isArray(m.material) ? m.material : [m.material]) mats.add(mat);
+    let n = 0;
+    for (const mat of mats) {
+      const sm = mat as THREE.MeshStandardMaterial;
+      if (!(slot in sm) && slot !== 'map') continue;
+      const t = tex.clone();
+      t.colorSpace = slot === 'map' || slot === 'emissiveMap' ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+      t.needsUpdate = true;
+      (sm as any)[slot] = t;
+      if (slot === 'map') sm.color?.setRGB(1, 1, 1);
+      if (slot === 'roughnessMap') sm.roughness = 1;
+      if (slot === 'metalnessMap') sm.metalness = 1;
+      if (slot === 'emissiveMap') sm.emissive?.setRGB(1, 1, 1);
+      if (slot === 'alphaMap') sm.transparent = true;
+      sm.needsUpdate = true;
+      n++;
+    }
+    if (this.texMode !== TexMode.Material) this.setTexMode(TexMode.Material);
+    this.dirty = true;
+    this.onChange();
+    return n;
+  }
+
+  /** Blender numpad views: look along -dir at the orbit target. */
+  viewAxis(dir: THREE.Vector3) {
+    if (this.view === 'plane') return;
+    const d = this.camera.position.distanceTo(this.controls.target);
+    const v = dir.clone().normalize();
+    if (Math.abs(v.y) > 0.999) v.z += 1e-4; // avoid the gimbal pole
+    this.camera.position.copy(this.controls.target).addScaledVector(v.normalize(), d);
+    this.camera.lookAt(this.controls.target);
+    this.controls.update();
+    this.dirty = true;
+  }
+
+  gizmoClick(e: PointerEvent | MouseEvent): boolean {
+    if (!this.showGizmo || this.view === 'plane') return false;
+    this.viewHelper.center.copy(this.controls.target);
+    const hit = this.viewHelper.handleClick(e);
+    if (hit) this.dirty = true;
+    return hit;
+  }
+
+  orbitBy(dx: number, dy: number) {
+    const h = this.renderer.domElement.clientHeight || 1;
+    this.controls.rotateLeft((2 * Math.PI * dx) / h);
+    this.controls.rotateUp((2 * Math.PI * dy) / h);
+    this.controls.update();
+  }
+
+  panBy(dx: number, dy: number) {
+    this.controls.pan(dx, dy);
+    this.controls.update();
+  }
+
+  zoomBy(dy: number) {
+    const k = Math.pow(1.01, Math.abs(dy));
+    // drag up = zoom in (Blender); OrbitControls.dollyOut() moves the camera closer
+    if (dy < 0) this.controls.dollyOut(k); else this.controls.dollyIn(k);
+    this.controls.update();
   }
 
   setMatView(v: number) {
@@ -814,9 +916,21 @@ export class Viewer {
       this.poseHelpers();
       busy = true;
     }
+    if (this.viewHelper.animating) {
+      this.viewHelper.update(dt);
+      if (!this.viewHelper.animating) this.controls.update();
+      busy = true;
+    }
     if (this.loaded?.splat) busy = true;
     if (busy || this.dirty) {
-      this.renderer.render(this.scene, this.camera);
+      const r = this.renderer;
+      r.render(this.scene, this.camera);
+      if (this.showGizmo && this.view !== 'plane') {
+        this.viewHelper.center.copy(this.controls.target);
+        r.autoClear = false;
+        this.viewHelper.render(r);
+        r.autoClear = true;
+      }
       this.dirty = false;
     }
   }

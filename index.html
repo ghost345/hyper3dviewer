@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -12,46 +12,57 @@
     <canvas id="view"></canvas>
 
     <div id="topbar">
-      <button id="btn-open" title="Открыть файл (Ctrl+O)">Открыть</button>
+      <button id="btn-open" title="Open file (Ctrl+O)">Open</button>
       <div class="dd">
-        <button id="btn-recent" title="Недавние файлы">Недавние ▾</button>
+        <button id="btn-recent" title="Recent files">Recent ▾</button>
         <div id="recent-menu" class="menu" hidden></div>
       </div>
-      <div id="tabs"><span id="file-name">Перетащите модель или текстуру в окно</span></div>
+      <div id="tabs"><span id="file-name">Drop a model or texture here</span></div>
       <span class="spacer"></span>
-      <div class="seg" id="seg-view" title="Режим просмотра">
-        <button data-view="model" class="on" title="Модель (M)">Модель</button>
-        <button data-view="uv" title="Развёртка с анимацией (U)">UV</button>
-        <button data-view="plane" title="Текстура на плоскости (P)">Плоскость</button>
+      <div class="seg" id="seg-shade" title="Display">
+        <button data-shade="solid" class="on" title="Shaded (Shift+Z)">Shaded</button>
+        <button data-shade="wire" title="See-through wireframe (Shift+Z)">Wireframe</button>
+      </div>
+      <div class="seg" id="seg-view" title="View">
+        <button data-view="model" class="on" title="Model (M)">Model</button>
+        <button data-view="uv" title="Animated UV layout (U)">UV</button>
+        <button data-view="plane" title="Texture on a plane (P)">Plane</button>
       </div>
     </div>
 
     <div id="left">
       <div class="lhead">
-        <h3>Сцена</h3>
+        <h3>Scene</h3>
         <span class="spacer"></span>
-        <button id="btn-isolate" title="Показать только выбранное (I)">Изолировать</button>
-        <button id="btn-showall" title="Показать всё (Shift+I)">Все</button>
+        <button id="btn-isolate" title="Show only the selection (I)">Isolate</button>
+        <button id="btn-showall" title="Show everything (Shift+I)">All</button>
       </div>
       <div id="tree-list"></div>
       <div id="tree-details"></div>
     </div>
 
+    <div id="nav">
+      <div id="nav-gizmo" title="Click an axis to align the view, drag to orbit"></div>
+      <button id="nav-pan" class="navbtn" title="Drag to pan (Shift+MMB)">✥</button>
+      <button id="nav-zoom" class="navbtn" title="Drag to zoom (wheel / Ctrl+MMB)">⌕</button>
+      <button id="nav-frame" class="navbtn" title="Frame all (F / Home)">⛶</button>
+    </div>
+
     <div id="side">
       <section>
-        <h3>Текстура на модели</h3>
+        <h3>Texture on model</h3>
         <div class="seg wrap" id="seg-tex">
-          <button data-tex="0" class="on" title="1">Материал</button>
-          <button data-tex="1" title="2">Чекер</button>
-          <button data-tex="2" title="3">Градиент UV</button>
+          <button data-tex="0" class="on" title="1">Material</button>
+          <button data-tex="1" title="2">Checker</button>
+          <button data-tex="2" title="3">UV gradient</button>
           <button data-tex="3" title="4">UDIM</button>
-          <button data-tex="4" title="5">Плотность</button>
-          <button data-tex="5" title="6">Своя</button>
-          <button data-tex="6" title="7">Глина</button>
+          <button data-tex="4" title="5">Density</button>
+          <button data-tex="5" title="6">Custom</button>
+          <button data-tex="6" title="7">Clay</button>
         </div>
-        <label class="row" id="row-checker">Плотность чекера <input type="range" id="checker-scale" min="1" max="64" step="1" value="8"><span id="checker-scale-v">8</span></label>
+        <label class="row" id="row-checker">Checker scale <input type="range" id="checker-scale" min="1" max="64" step="1" value="8"><span id="checker-scale-v">8</span></label>
         <div class="row" id="row-channels">
-          Каналы
+          Channels
           <div class="seg" id="seg-ch">
             <button data-ch="rgb" class="on">RGB</button>
             <button data-ch="r">R</button>
@@ -60,83 +71,84 @@
             <button data-ch="a">A</button>
           </div>
         </div>
-        <label class="row">Канал материала
+        <label class="row">Material channel
           <select id="mat-view">
-            <option value="0">шейдинг</option>
+            <option value="0">shaded</option>
             <option value="1">Base color</option>
             <option value="2">Roughness</option>
             <option value="3">Metallic</option>
-            <option value="4">Normal (мир)</option>
+            <option value="4">Normal (world)</option>
             <option value="5">AO</option>
             <option value="6">Emissive</option>
             <option value="7">Alpha</option>
             <option value="8">UV</option>
           </select>
         </label>
-        <button id="btn-tex" class="wide">Загрузить текстуру…</button>
+        <button id="btn-tex" class="wide">Load texture…</button>
         <div id="tex-info" class="muted"></div>
       </section>
 
       <section>
-        <h3>Развёртка</h3>
-        <label class="row">UV-канал <select id="uv-channel"></select></label>
-        <label class="row"><input type="checkbox" id="chk-wire"> Сетка на модели (W)</label>
-        <label class="row"><input type="checkbox" id="chk-wire-uv" checked> Сетка в режиме UV</label>
+        <h3>UVs</h3>
+        <label class="row">UV set <select id="uv-channel"></select></label>
+        <label class="row"><input type="checkbox" id="chk-wire"> Wireframe on model (W)</label>
+        <label class="row"><input type="checkbox" id="chk-wire-uv" checked> Wireframe in UV view</label>
       </section>
 
       <section>
-        <h3>Инспекция</h3>
-        <label class="row"><input type="checkbox" id="chk-seams"> <span class="sw" style="background:#ffd400"></span> UV-швы <span class="sw" style="background:#ff3df0"></span> края</label>
-        <label class="row"><input type="checkbox" id="chk-issues"> <span class="sw" style="background:#ff2a2a"></span> перекрытия <span class="sw" style="background:#3d7bff"></span> перевёрнутые</label>
-        <label class="row"><input type="checkbox" id="chk-normals"> <span class="sw" style="background:#31d17a"></span> Нормали</label>
-        <label class="row"><input type="checkbox" id="chk-tangents"> <span class="sw" style="background:#ff5a3d"></span> Тангенты</label>
-        <label class="row"><input type="checkbox" id="chk-skeleton"> Скелет</label>
+        <h3>Inspect</h3>
+        <label class="row"><input type="checkbox" id="chk-seams"> <span class="sw" style="background:#ffd400"></span> UV seams <span class="sw" style="background:#ff3df0"></span> borders</label>
+        <label class="row"><input type="checkbox" id="chk-issues"> <span class="sw" style="background:#ff2a2a"></span> overlaps <span class="sw" style="background:#3d7bff"></span> flipped</label>
+        <label class="row"><input type="checkbox" id="chk-normals"> <span class="sw" style="background:#31d17a"></span> Normals</label>
+        <label class="row"><input type="checkbox" id="chk-tangents"> <span class="sw" style="background:#ff5a3d"></span> Tangents</label>
+        <label class="row"><input type="checkbox" id="chk-skeleton"> Skeleton</label>
         <div id="insp-stats" class="stats"></div>
       </section>
 
       <section>
         <h3>UV scale</h3>
-        <label class="row">Единицы сцены
+        <label class="row">Scene units
           <select id="units">
-            <option value="1">метры</option>
-            <option value="0.01">сантиметры</option>
-            <option value="0.001">миллиметры</option>
-            <option value="0.0254">дюймы</option>
+            <option value="1">meters</option>
+            <option value="0.01">centimeters</option>
+            <option value="0.001">millimeters</option>
+            <option value="0.0254">inches</option>
           </select>
         </label>
-        <label class="row">Разрешение текстуры
+        <label class="row">Texture resolution
           <select id="tex-res">
             <option>512</option><option>1024</option><option selected>2048</option><option>4096</option><option>8192</option>
           </select>
         </label>
         <div id="uv-stats" class="stats"></div>
-        <label class="row"><input type="checkbox" id="chk-measure"> Замер под курсором</label>
+        <label class="row"><input type="checkbox" id="chk-measure"> Measure under cursor</label>
       </section>
 
       <section>
-        <h3>Окружение</h3>
+        <h3>Environment</h3>
         <select id="hdri" class="wide"></select>
-        <label class="row">Фон
+        <label class="row">Background
           <select id="bg-mode">
-            <option value="blur">размытый HDRI</option>
+            <option value="blur">blurred HDRI</option>
             <option value="hdri">HDRI</option>
-            <option value="dark" selected>тёмный</option>
-            <option value="grey">серый</option>
+            <option value="dark" selected>dark</option>
+            <option value="grey">grey</option>
           </select>
         </label>
-        <label class="row">Яркость <input type="range" id="exposure" min="-3" max="3" step="0.05" value="0"></label>
-        <label class="row">Поворот <input type="range" id="env-rot" min="0" max="360" step="1" value="0"></label>
-        <label class="row"><input type="checkbox" id="chk-grid" checked> Сетка пола (G)</label>
+        <label class="row">Exposure <input type="range" id="exposure" min="-3" max="3" step="0.05" value="0"></label>
+        <label class="row">Rotation <input type="range" id="env-rot" min="0" max="360" step="1" value="0"></label>
+        <label class="row"><input type="checkbox" id="chk-grid" checked> Floor grid (G)</label>
+        <label class="row"><input type="checkbox" id="chk-gizmo" checked> Navigation gizmo</label>
       </section>
 
       <section>
-        <h3>Информация</h3>
+        <h3>Info</h3>
         <div id="info" class="stats"></div>
       </section>
     </div>
 
     <div id="anim" hidden>
-      <button id="anim-play" title="Пробел">▶</button>
+      <button id="anim-play" title="Space">▶</button>
       <select id="anim-clip"></select>
       <input type="range" id="anim-time" min="0" max="1" step="0.0001" value="0">
       <span id="anim-t">0.00</span>
@@ -145,10 +157,11 @@
       </select>
     </div>
 
+    <div id="slot-menu" class="menu" hidden></div>
     <div id="measure" hidden></div>
     <div id="toast" hidden></div>
-    <div id="busy" hidden><div class="spinner"></div><span id="busy-text">Загрузка…</span></div>
-    <div id="drop" hidden>Отпустите файл</div>
+    <div id="busy" hidden><div class="spinner"></div><span id="busy-text">Loading…</span></div>
+    <div id="drop" hidden>Drop to open</div>
     <input type="file" id="file-input" multiple hidden>
     <input type="file" id="tex-input" accept="image/*,.hdr,.exr,.tga,.dds,.ktx2,.tif,.tiff" hidden>
   </div>

@@ -9,7 +9,7 @@ export interface Platform {
   pickFiles?(exts: string[]): Promise<string | null>;
   listSiblings?(path: string, exts: string[]): Promise<string[]>;
   initialFile?(): Promise<string | null>;
-  onDrop?(cb: (paths: string[], hovering: boolean) => void): void;
+  onDrop?(cb: (paths: string[], hovering: boolean, pos?: { x: number; y: number }) => void): void;
   onOpenFile?(cb: (path: string) => void): void;
 }
 
@@ -24,12 +24,15 @@ function tauriPlatform(): Platform {
   return {
     isDesktop: true,
     fileUrl: (p) => {
-      // convertFileSrc is sync once the module is loaded; it always is after startup
-      return (window as any).__h3convert(p);
+      // Encode each path segment separately and keep '/' as separator, so loaders can
+      // resolve relative files (textures next to .gltf/.obj/.fbx/.glb) against the folder.
+      // convertFileSrc() would encode the separators too and break that.
+      const base: string = (window as any).__h3convert('').replace(/\/+$/, '/');
+      return base + p.replace(/\\/g, '/').split('/').map(encodeURIComponent).join('/');
     },
     async pickFiles(exts) {
       const { open } = await import('@tauri-apps/plugin-dialog');
-      const r = await open({ multiple: false, filters: [{ name: '3D / текстуры', extensions: exts }] });
+      const r = await open({ multiple: false, filters: [{ name: '3D / textures', extensions: exts }] });
       return typeof r === 'string' ? r : null;
     },
     async listSiblings(path, exts) {
@@ -48,7 +51,7 @@ function tauriPlatform(): Platform {
         getCurrentWebview().onDragDropEvent((e) => {
           const p = e.payload as any;
           if (p.type === 'over' || p.type === 'enter') cb([], true);
-          else if (p.type === 'drop') cb(p.paths ?? [], false);
+          else if (p.type === 'drop') cb(p.paths ?? [], false, p.position ? { x: p.position.x / devicePixelRatio, y: p.position.y / devicePixelRatio } : undefined);
           else cb([], false);
         }),
       );

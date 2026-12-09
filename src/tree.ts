@@ -3,7 +3,7 @@ import type { Viewer } from './viewer';
 
 /** Scene tree panel: visibility, isolate, selection details (materials, morphs, skeleton). */
 
-const fmtInt = (n: number) => n.toLocaleString('ru-RU');
+const fmtInt = (n: number) => n.toLocaleString('en-US');
 
 function kind(o: THREE.Object3D): string {
   if ((o as THREE.SkinnedMesh).isSkinnedMesh) return 'skin';
@@ -67,7 +67,7 @@ export class SceneTree {
       row.style.paddingLeft = 4 + depth * 12 + 'px';
       const caret = kids.length ? (this.collapsed.has(o) ? '▸' : '▾') : '';
       const t = k === 'mesh' || k === 'skin' ? fmtInt(tris(o)) : '';
-      row.innerHTML = `<span class="caret">${caret}</span><span class="eye" title="Видимость">${o.visible ? '●' : '○'}</span>` +
+      row.innerHTML = `<span class="caret">${caret}</span><span class="eye" title="Visibility">${o.visible ? '●' : '○'}</span>` +
         `<span class="ic">${ICON[k]}</span><span class="nm"></span><span class="ct">${t}</span>`;
       (row.querySelector('.nm') as HTMLElement).textContent = o.name || `(${o.type})`;
       row.onclick = (e) => {
@@ -112,7 +112,7 @@ export class SceneTree {
     const o = this.selected;
     d.innerHTML = '';
     if (!o) {
-      d.innerHTML = '<div class="muted">Клик: выбрать · двойной клик: показать · I: изолировать</div>';
+      d.innerHTML = '<div class="muted">Click: select · double-click: frame · I: isolate</div>';
       return;
     }
     const add = (html: string) => { const div = document.createElement('div'); div.innerHTML = html; d.appendChild(div); return div; };
@@ -122,20 +122,20 @@ export class SceneTree {
     if (m.isMesh) {
       const g = m.geometry;
       const uvs = ['uv', 'uv1', 'uv2', 'uv3'].filter((n) => g.getAttribute(n)).length;
-      add(`<div class="stats">Треуг. ${fmtInt(tris(m))} · Вершин ${fmtInt(g.getAttribute('position').count)}\n` +
-        `UV-каналов ${uvs} · Нормали ${g.getAttribute('normal') ? 'да' : 'нет'} · Тангенты ${g.getAttribute('tangent') ? 'да' : 'нет'}\n` +
-        `Цвета вершин ${g.getAttribute('color') ? 'да' : 'нет'}</div>`);
+      add(`<div class="stats">Tris ${fmtInt(tris(m))} · Verts ${fmtInt(g.getAttribute('position').count)}\n` +
+        `UV sets ${uvs} · Normals ${g.getAttribute('normal') ? 'yes' : 'no'} · Tangents ${g.getAttribute('tangent') ? 'yes' : 'no'}\n` +
+        `Vertex colors ${g.getAttribute('color') ? 'yes' : 'no'}</div>`);
       const mats = Array.isArray(m.material) ? m.material : [m.material];
       for (const mat of mats) {
         const maps = MAP_NAMES.filter(([k]) => (mat as any)[k]).map(([k, n]) => {
           const t = (mat as any)[k] as THREE.Texture;
           const ok = !!t.image;
-          return `<span class="chip${ok ? '' : ' bad'}" title="${esc(t.name || k)}${ok ? '' : ' (не загружена)'}">${n}</span>`;
+          return `<span class="chip${ok ? '' : ' bad'}" title="${esc(t.name || k)}${ok ? '' : ' (not loaded)'}">${n}</span>`;
         });
-        add(`<div class="mat">◆ ${esc(mat.name || mat.type)}<br>${maps.join(' ') || '<span class="muted">без текстур</span>'}</div>`);
+        add(`<div class="mat">◆ ${esc(mat.name || mat.type)}<br>${maps.join(' ') || '<span class="muted">no textures</span>'}</div>`);
       }
       if (m.morphTargetInfluences?.length && m.morphTargetDictionary) {
-        add('<b>Морфы</b>');
+        add('<b>Morph targets</b>');
         const names = Object.entries(m.morphTargetDictionary).sort((a, b) => a[1] - b[1]);
         for (const [name, i] of names.slice(0, 200)) {
           const row = add(`<label class="row morph"><span></span><input type="range" min="0" max="1" step="0.01"></label>`);
@@ -148,10 +148,10 @@ export class SceneTree {
       const sm = m as THREE.SkinnedMesh;
       if (sm.isSkinnedMesh) {
         const b = sm.skeleton.bones;
-        add(`<b>Скелет</b><div class="stats">Костей ${b.length} · корень ${esc(b[0]?.name || '-')}</div>`);
+        add(`<b>Skeleton</b><div class="stats">Bones ${b.length} · root ${esc(b[0]?.name || '-')}</div>`);
       }
     } else {
-      add(`<div class="stats">Треуг. всего ${fmtInt(tris(o))} · Детей ${o.children.length}</div>`);
+      add(`<div class="stats">Total tris ${fmtInt(tris(o))} · Children ${o.children.length}</div>`);
     }
   }
 }
