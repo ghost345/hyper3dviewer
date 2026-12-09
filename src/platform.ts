@@ -1,0 +1,64 @@
+/**
+ * Thin platform layer: in the Tauri desktop app files are opened by native path
+ * (asset protocol, so relative textures resolve by themselves); in a plain browser
+ * everything goes through <input type=file> / drag & drop blobs.
+ */
+export interface Platform {
+  isDesktop: boolean;
+  fileUrl(path: string): string;
+  pickFiles?(exts: string[]): Promise<string | null>;
+  listSiblings?(path: string, exts: string[]): Promise<string[]>;
+  initialFile?(): Promise<string | null>;
+  onDrop?(cb: (paths: string[], hovering: boolean) => void): void;
+  onOpenFile?(cb: (path: string) => void): void;
+}
+
+const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+
+function browserPlatform(): Platform {
+  return { isDesktop: false, fileUrl: (p) => p };
+}
+
+function tauriPlatform(): Platform {
+  const core = import('@tauri-apps/api/core');
+  return {
+    isDesktop: true,
+    fileUrl: (p) => {
+      // convertFileSrc is sync once the module is loaded; it always is after startup
+      return (window as any).__h3convert(p);
+    },
+    async pickFiles(exts) {
+      const { open } = await import('@tauri-apps/plugin-dialog');
+      const r = await open({ multiple: false, filters: [{ name: '3D / текстуры', extensions: exts }] });
+      return typeof r === 'string' ? r : null;
+    },
+    async listSiblings(path, exts) {
+      const { invoke } = await core;
+      return invoke<string[]>('list_siblings', { path, exts });
+    },
+    async initialFile() {
+      const { invoke } = await core;
+      return invoke<string | null>('initial_file');
+    },
+    onOpenFile(cb) {
+      import('@tauri-apps/api/event').then(({ listen }) => listen<string>('open-file', (e) => cb(e.payload)));
+    },
+    onDrop(cb) {
+      import('@tauri-apps/api/webview').then(({ getCurrentWebview }) =>
+        getCurrentWebview().onDragDropEvent((e) => {
+          const p = e.payload as any;
+          if (p.type === 'over' || p.type === 'enter') cb([], true);
+          else if (p.type === 'drop') cb(p.paths ?? [], false);
+          else cb([], false);
+        }),
+      );
+    },
+  };
+}
+
+export const platform: Platform = isTauri ? tauriPlatform() : browserPlatform();
+
+if (isTauri) {
+  const { convertFileSrc } = await import('@tauri-apps/api/core');
+  (window as any).__h3convert = (p: string) => convertFileSrc(p);
+}

@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Hyper3DViewer</title>
+  <link rel="icon" href="./favicon.png" />
+  <link rel="stylesheet" href="/src/style.css" />
+</head>
+<body>
+  <div id="app">
+    <canvas id="view"></canvas>
+
+    <div id="topbar">
+      <button id="btn-open" title="Открыть файл (Ctrl+O)">Открыть</button>
+      <span id="file-name">Перетащите модель или текстуру в окно</span>
+      <span class="spacer"></span>
+      <div class="seg" id="seg-view" title="Режим просмотра">
+        <button data-view="model" class="on" title="Модель (M)">Модель</button>
+        <button data-view="uv" title="Развёртка с анимацией (U)">UV</button>
+        <button data-view="plane" title="Текстура на плоскости (P)">Плоскость</button>
+      </div>
+    </div>
+
+    <div id="side">
+      <section>
+        <h3>Текстура на модели</h3>
+        <div class="seg wrap" id="seg-tex">
+          <button data-tex="0" class="on" title="1">Материал</button>
+          <button data-tex="1" title="2">Чекер</button>
+          <button data-tex="2" title="3">Градиент UV</button>
+          <button data-tex="3" title="4">UDIM</button>
+          <button data-tex="4" title="5">Плотность</button>
+          <button data-tex="5" title="6">Своя</button>
+          <button data-tex="6" title="7">Глина</button>
+        </div>
+        <label class="row" id="row-checker">Плотность чекера <input type="range" id="checker-scale" min="1" max="64" step="1" value="8"><span id="checker-scale-v">8</span></label>
+        <div class="row" id="row-channels">
+          Каналы
+          <div class="seg" id="seg-ch">
+            <button data-ch="rgb" class="on">RGB</button>
+            <button data-ch="r">R</button>
+            <button data-ch="g">G</button>
+            <button data-ch="b">B</button>
+            <button data-ch="a">A</button>
+          </div>
+        </div>
+        <button id="btn-tex" class="wide">Загрузить текстуру…</button>
+        <div id="tex-info" class="muted"></div>
+      </section>
+
+      <section>
+        <h3>Развёртка</h3>
+        <label class="row">UV-канал <select id="uv-channel"></select></label>
+        <label class="row"><input type="checkbox" id="chk-wire"> Сетка на модели (W)</label>
+        <label class="row"><input type="checkbox" id="chk-wire-uv" checked> Сетка в режиме UV</label>
+      </section>
+
+      <section>
+        <h3>UV scale</h3>
+        <label class="row">Единицы сцены
+          <select id="units">
+            <option value="1">метры</option>
+            <option value="0.01">сантиметры</option>
+            <option value="0.001">миллиметры</option>
+            <option value="0.0254">дюймы</option>
+          </select>
+        </label>
+        <label class="row">Разрешение текстуры
+          <select id="tex-res">
+            <option>512</option><option>1024</option><option selected>2048</option><option>4096</option><option>8192</option>
+          </select>
+        </label>
+        <div id="uv-stats" class="stats"></div>
+        <label class="row"><input type="checkbox" id="chk-measure"> Замер под курсором</label>
+      </section>
+
+      <section>
+        <h3>Окружение</h3>
+        <select id="hdri" class="wide"></select>
+        <label class="row">Фон
+          <select id="bg-mode">
+            <option value="blur">размытый HDRI</option>
+            <option value="hdri">HDRI</option>
+            <option value="dark" selected>тёмный</option>
+            <option value="grey">серый</option>
+          </select>
+        </label>
+        <label class="row">Яркость <input type="range" id="exposure" min="-3" max="3" step="0.05" value="0"></label>
+        <label class="row">Поворот <input type="range" id="env-rot" min="0" max="360" step="1" value="0"></label>
+        <label class="row"><input type="checkbox" id="chk-grid" checked> Сетка пола (G)</label>
+      </section>
+
+      <section>
+        <h3>Информация</h3>
+        <div id="info" class="stats"></div>
+      </section>
+    </div>
+
+    <div id="anim" hidden>
+      <button id="anim-play" title="Пробел">▶</button>
+      <select id="anim-clip"></select>
+      <input type="range" id="anim-time" min="0" max="1" step="0.0001" value="0">
+      <span id="anim-t">0.00</span>
+      <select id="anim-speed">
+        <option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option>
+      </select>
+    </div>
+
+    <div id="measure" hidden></div>
+    <div id="toast" hidden></div>
+    <div id="busy" hidden><div class="spinner"></div><span id="busy-text">Загрузка…</span></div>
+    <div id="drop" hidden>Отпустите файл</div>
+    <input type="file" id="file-input" multiple hidden>
+    <input type="file" id="tex-input" accept="image/*,.hdr,.exr,.tga,.dds,.ktx2,.tif,.tiff" hidden>
+  </div>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

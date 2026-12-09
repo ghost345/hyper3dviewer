@@ -1,0 +1,95 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Hyper3DViewer",
+  "version": "0.1.0",
+  "identifier": "app.hyper3dviewer",
+  "build": {
+    "frontendDist": "../dist",
+    "devUrl": "http://localhost:1420",
+    "beforeDevCommand": "npm run dev",
+    "beforeBuildCommand": "npm run build"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Hyper3DViewer",
+        "width": 1400,
+        "height": 900,
+        "minWidth": 640,
+        "minHeight": 400,
+        "dragDropEnabled": true,
+        "backgroundColor": "#16171a"
+      }
+    ],
+    "security": {
+      "csp": null,
+      "assetProtocol": {
+        "enable": true,
+        "scope": [
+          "**"
+        ]
+      }
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "nsis",
+      "msi"
+    ],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "fileAssociations": [
+      {
+        "ext": [
+          "gltf",
+          "glb",
+          "fbx",
+          "obj",
+          "stl",
+          "ply",
+          "dae",
+          "3ds",
+          "usd",
+          "usda",
+          "usdc",
+          "usdz",
+          "3mf",
+          "wrl",
+          "vtk",
+          "vtp",
+          "pcd",
+          "xyz",
+          "drc",
+          "3dm",
+          "lwo",
+          "amf",
+          "off",
+          "step",
+          "stp",
+          "iges",
+          "igs",
+          "brep",
+          "splat",
+          "spz",
+          "x",
+          "blend"
+        ],
+        "name": "3D model",
+        "description": "3D model",
+        "role": "Viewer"
+      }
+    ],
+    "windows": {
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper"
+      }
+    }
+  }
+}

@@ -1,0 +1,227 @@
+import * as THREE from 'three';
+
+/**
+ * Global uniforms shared by every patched material in the scene.
+ * One object, so switching modes is just a uniform write: no shader recompiles.
+ */
+export const U = {
+  uMorph: { value: 0 },
+  uUVOrigin: { value: new THREE.Vector3() },
+  uUVRight: { value: new THREE.Vector3(1, 0, 0) },
+  uUVUp: { value: new THREE.Vector3(0, 1, 0) },
+  uUVNormal: { value: new THREE.Vector3(0, 0, 1) },
+  uTexMode: { value: 0 },
+  uCheckerScale: { value: 8 },
+  uUserTex: { value: null as THREE.Texture | null },
+  uChannel: { value: 0 }, // 0 rgb, 1 r, 2 g, 3 b, 4 a
+  uLabels: { value: null as THREE.Texture | null },
+  uDensRef: { value: 1 },
+  uWireColor: { value: new THREE.Color(0x111111) },
+  uWireOpacity: { value: 1 },
+};
+
+/** Texture modes (keep in sync with the UI buttons). */
+export const TexMode = {
+  Material: 0,
+  Checker: 1,
+  Gradient: 2,
+  Udim: 3,
+  Density: 4,
+  User: 5,
+  Clay: 6,
+} as const;
+
+const VERT_HEAD = /* glsl */ `
+attribute vec2 uvView;
+attribute float texDensity;
+uniform float uMorph;
+uniform vec3 uUVOrigin, uUVRight, uUVUp, uUVNormal;
+varying vec2 vUVv;
+varying float vDens;
+`;
+
+const PROJECT = /* glsl */ `
+vec4 h3p = vec4( transformed, 1.0 );
+#ifdef USE_BATCHING
+  h3p = batchingMatrix * h3p;
+#endif
+#ifdef USE_INSTANCING
+  h3p = instanceMatrix * h3p;
+#endif
+h3p = modelMatrix * h3p;
+vec3 h3uv = uUVOrigin + uvView.x * uUVRight + uvView.y * uUVUp;
+h3p.xyz = mix( h3p.xyz, h3uv, uMorph );
+vec4 mvPosition = viewMatrix * h3p;
+gl_Position = projectionMatrix * mvPosition;
+vUVv = uvView;
+vDens = texDensity;
+`;
+
+const NORMAL_FIX = /* glsl */ `
+transformedNormal = normalize( mix( transformedNormal, ( viewMatrix * vec4( uUVNormal, 0.0 ) ).xyz, uMorph ) );
+`;
+
+const FRAG_HEAD = /* glsl */ `
+uniform int uTexMode;
+uniform float uCheckerScale;
+uniform sampler2D uUserTex;
+uniform sampler2D uLabels;
+uniform int uChannel;
+uniform float uDensRef;
+uniform float uMorph;
+varying vec2 vUVv;
+varying float vDens;
+
+vec3 h3hsv( vec3 c ) {
+  vec3 p = abs( fract( c.xxx + vec3( 0.0, 2.0 / 3.0, 1.0 / 3.0 ) ) * 6.0 - 3.0 );
+  return c.z * mix( vec3( 1.0 ), clamp( p - 1.0, 0.0, 1.0 ), c.y );
+}
+vec3 h3lin( vec3 s ) { return pow( s, vec3( 2.2 ) ); }
+float h3grid( vec2 uv, float n, float w ) {
+  vec2 g = abs( fract( uv * n - 0.5 ) - 0.5 ) / fwidth( uv * n );
+  return 1.0 - clamp( min( g.x, g.y ) - w, 0.0, 1.0 );
+}
+// UDIM number label (1001..1100) sampled from a 10x10 atlas.
+vec4 h3label( vec2 uv, vec2 box ) {
+  vec2 tile = floor( uv );
+  if ( tile.x < 0.0 || tile.x > 9.0 || tile.y < 0.0 || tile.y > 9.0 ) return vec4( 0.0 );
+  vec2 l = ( fract( uv ) - 0.5 ) / box + 0.5;
+  if ( any( lessThan( l, vec2( 0.0 ) ) ) || any( greaterThan( l, vec2( 1.0 ) ) ) ) return vec4( 0.0 );
+  return texture2D( uLabels, ( tile + l ) / 10.0 );
+}
+vec3 h3heat( float t ) { // t in -1..1, blue -> green -> red
+  t = clamp( t * 0.5 + 0.5, 0.0, 1.0 );
+  return h3hsv( vec3( ( 1.0 - t ) * 0.66, 0.85, 0.95 ) );
+}
+vec3 h3tex( vec2 uv, inout float alpha ) {
+  vec2 tile = floor( uv );
+  if ( uTexMode == 1 ) { // checker
+    vec2 c = floor( uv * uCheckerScale );
+    float k = mod( c.x + c.y, 2.0 );
+    vec3 col = mix( vec3( 0.12 ), vec3( 0.92 ), k );
+    // tint the first cell row/column so orientation is readable
+    vec2 f = fract( uv );
+    if ( f.x < 1.0 / uCheckerScale && f.y < 1.0 / uCheckerScale ) col = mix( col, vec3( 0.95, 0.2, 0.2 ), 0.85 );
+    return h3lin( col );
+  }
+  if ( uTexMode == 2 ) { // coordinate gradient
+    vec2 f = fract( uv );
+    vec3 col = vec3( f.x, f.y, 0.15 + 0.35 * mod( tile.x + tile.y, 2.0 ) );
+    col = mix( col, vec3( 1.0 ), 0.35 * h3grid( uv, 10.0, 0.0 ) );
+    col = mix( col, vec3( 0.0 ), 0.9 * h3grid( uv, 1.0, 1.0 ) );
+    vec4 lab = h3label( uv, vec2( 0.34, 0.13 ) );
+    col = mix( col, lab.rgb, lab.a );
+    return h3lin( col );
+  }
+  if ( uTexMode == 3 ) { // UDIM colors
+    float id = tile.x + tile.y * 10.0;
+    vec3 base = h3hsv( vec3( fract( id * 0.6180339 + 0.05 ), 0.62, 0.95 ) );
+    vec2 c = floor( uv * uCheckerScale );
+    float k = mod( c.x + c.y, 2.0 );
+    vec3 col = base * mix( 0.72, 1.0, k );
+    vec2 f = fract( uv );
+    col *= mix( 0.75, 1.05, f.y ); // vertical gradient inside the tile
+    col = mix( col, vec3( 0.0 ), 0.9 * h3grid( uv, 1.0, 1.0 ) );
+    vec4 lab = h3label( uv, vec2( 0.5, 0.2 ) );
+    col = mix( col, lab.rgb, lab.a );
+    return h3lin( col );
+  }
+  if ( uTexMode == 4 ) { // texel density heatmap
+    float r = log2( max( vDens, 1e-8 ) / uDensRef );
+    return h3lin( h3heat( r / 2.0 ) );
+  }
+  if ( uTexMode == 5 ) { // user texture
+    vec4 t = texture2D( uUserTex, uv );
+    if ( uChannel == 1 ) return vec3( t.r );
+    if ( uChannel == 2 ) return vec3( t.g );
+    if ( uChannel == 3 ) return vec3( t.b );
+    if ( uChannel == 4 ) return vec3( t.a );
+    alpha *= t.a;
+    return t.rgb;
+  }
+  return vec3( 0.7 ); // clay
+}
+`;
+
+const FRAG_MAP = /* glsl */ `
+#include <map_fragment>
+if ( uTexMode > 0 ) {
+  float h3a = 1.0;
+  diffuseColor.rgb = h3tex( vUVv, h3a );
+  diffuseColor.a = h3a;
+}
+`;
+
+/** Ensure geometry has the attributes the patched shader reads. */
+export function ensureViewAttributes(geo: THREE.BufferGeometry) {
+  const n = geo.getAttribute('position')?.count ?? 0;
+  if (!geo.getAttribute('uvView')) {
+    geo.setAttribute('uvView', geo.getAttribute('uv') ?? new THREE.BufferAttribute(new Float32Array(n * 2), 2));
+  }
+  if (!geo.getAttribute('texDensity')) {
+    geo.setAttribute('texDensity', new THREE.BufferAttribute(new Float32Array(n).fill(1), 1));
+  }
+}
+
+const patched = new WeakSet<THREE.Material>();
+
+/** Patch a material in place so it supports UV morph + override textures. */
+export function patchMaterial(mat: THREE.Material, opts: { wire?: boolean } = {}) {
+  if (patched.has(mat)) return;
+  patched.add(mat);
+  const prev = mat.onBeforeCompile;
+  mat.onBeforeCompile = (shader, renderer) => {
+    prev?.call(mat, shader, renderer);
+    Object.assign(shader.uniforms, U);
+    let v = shader.vertexShader;
+    v = VERT_HEAD + v;
+    v = v.replace('#include <project_vertex>', PROJECT);
+    if (v.includes('#include <defaultnormal_vertex>')) {
+      v = v.replace('#include <defaultnormal_vertex>', '#include <defaultnormal_vertex>\n' + NORMAL_FIX);
+    }
+    shader.vertexShader = v;
+    if (!opts.wire) {
+      shader.fragmentShader = FRAG_HEAD + shader.fragmentShader
+        .replace('#include <map_fragment>', FRAG_MAP)
+        // Diagnostic textures must read as plain diffuse: drop metal, glow and clear-coat effects.
+        .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n if ( uTexMode > 0 ) metalnessFactor = 0.0;')
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n if ( uTexMode > 0 ) roughnessFactor = 0.7;')
+        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n if ( uTexMode > 0 ) totalEmissiveRadiance = vec3( 0.0 );');
+    } else {
+      shader.fragmentShader = 'uniform float uWireOpacity;\n' + shader.fragmentShader.replace(
+        '#include <opaque_fragment>', '#include <opaque_fragment>\n gl_FragColor.a *= uWireOpacity;');
+    }
+  };
+  const prevKey = mat.customProgramCacheKey.bind(mat);
+  mat.customProgramCacheKey = () => prevKey() + (opts.wire ? '|h3w' : '|h3');
+  mat.needsUpdate = true;
+}
+
+/** 10x10 atlas with UDIM numbers 1001..1100, white text with dark outline. */
+export function makeLabelAtlas(): THREE.Texture {
+  const S = 1280, cell = S / 10;
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const g = c.getContext('2d')!;
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.font = `bold ${cell * 0.36}px Consolas, monospace`;
+  g.lineJoin = 'round';
+  for (let y = 0; y < 10; y++) {
+    for (let x = 0; x < 10; x++) {
+      const label = String(1001 + x + y * 10);
+      const cx = (x + 0.5) * cell;
+      const cy = S - (y + 0.5) * cell; // canvas y is flipped vs. UV v
+      g.lineWidth = cell * 0.06;
+      g.strokeStyle = 'rgba(0,0,0,0.85)';
+      g.strokeText(label, cx, cy);
+      g.fillStyle = '#fff';
+      g.fillText(label, cx, cy);
+    }
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.NoColorSpace;
+  t.anisotropy = 8;
+  t.generateMipmaps = true;
+  return t;
+}
