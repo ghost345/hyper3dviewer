@@ -49,7 +49,7 @@ export class Viewer {
   private morphFrom = 0;
   private morphTo = 0;
   private morphStart = 0;
-  private morphDur = 450;
+  morphDur = 450;
   private dirty = true;
   private clock = new THREE.Timer();
   private envCache = new Map<string, THREE.Texture>();
@@ -221,8 +221,9 @@ export class Viewer {
     const on = this.view !== 'plane' && (m > 0.001 ? this.wireInUV : this.wireOnModel);
     for (const w of this.wires) w.visible = on;
     // dark wire on the model, light wire on the flat layout
-    this.wireMat.color.setRGB(0.04, 0.04, 0.04).lerp(new THREE.Color(0.85, 0.85, 0.85), m);
-    U.uWireOpacity.value = m > 0.001 ? 0.55 + 0.45 * (1 - m) : 0.6;
+    // accent-blue wire on the model (readable on both dark and light materials), light wire on the layout
+    this.wireMat.color.setRGB(0.25, 0.6, 1.0).lerp(new THREE.Color(0.88, 0.88, 0.88), m);
+    U.uWireOpacity.value = m > 0.001 ? 0.7 : 0.75;
   }
 
   setUVChannel(name: string) {
