@@ -282,7 +282,7 @@ async function loadRaw(src: Source, renderer: THREE.WebGLRenderer, mgr: THREE.Lo
       return { root: await new TDSLoader(mgr).loadAsync(url), clips: [] };
     }
     case 'usd': case 'usda': case 'usdc': case 'usdz': {
-      const { USDLoader } = await import('three/examples/jsm/loaders/USDLoader.js');
+      const [{ USDLoader }] = await Promise.all([import('three/examples/jsm/loaders/USDLoader.js'), import('./usdFix')]);
       const o = await new USDLoader(mgr).loadAsync(url);
       return { root: o, clips: (o as any).animations ?? [] };
     }

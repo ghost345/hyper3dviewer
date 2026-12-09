@@ -78,6 +78,7 @@
             <option value="2">Roughness</option>
             <option value="3">Metallic</option>
             <option value="4">Normal (world)</option>
+            <option value="9">Normal (tangent map)</option>
             <option value="5">AO</option>
             <option value="6">Emissive</option>
             <option value="7">Alpha</option>
@@ -127,6 +128,8 @@
       <section>
         <h3>Environment</h3>
         <select id="hdri" class="wide"></select>
+        <button id="btn-hdri" class="wide">Load HDRI (.hdr / .exr)…</button>
+        <label class="row"><input type="checkbox" id="chk-neutral" checked> Neutral white balance</label>
         <label class="row">Background
           <select id="bg-mode">
             <option value="blur">blurred HDRI</option>
@@ -163,6 +166,7 @@
     <div id="busy" hidden><div class="spinner"></div><span id="busy-text">Loading…</span></div>
     <div id="drop" hidden>Drop to open</div>
     <input type="file" id="file-input" multiple hidden>
+    <input type="file" id="hdri-input" accept=".hdr,.exr" hidden>
     <input type="file" id="tex-input" accept="image/*,.hdr,.exr,.tga,.dds,.ktx2,.tif,.tiff" hidden>
   </div>
   <script type="module" src="/src/main.ts"></script>

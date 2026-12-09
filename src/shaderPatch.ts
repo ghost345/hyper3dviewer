@@ -33,7 +33,7 @@ export const TexMode = {
 } as const;
 
 /** Material channel shown instead of the shaded result (0 = normal shading). */
-export const MatView = { Off: 0, BaseColor: 1, Roughness: 2, Metallic: 3, Normal: 4, AO: 5, Emissive: 6, Alpha: 7, UV: 8 } as const;
+export const MatView = { Off: 0, BaseColor: 1, Roughness: 2, Metallic: 3, Normal: 4, AO: 5, Emissive: 6, Alpha: 7, UV: 8, TangentNormal: 9 } as const;
 
 const MATVIEW = /* glsl */ `
 if ( uMatView > 0 ) {
@@ -60,6 +60,11 @@ if ( uMatView > 0 ) {
   #endif
   else if ( uMatView == 7 ) mv = vec3( diffuseColor.a );
   else if ( uMatView == 8 ) mv = vec3( fract( vUVv ), 0.0 );
+  #ifdef USE_NORMALMAP
+  else if ( uMatView == 9 ) mv = texture2D( normalMap, vNormalMapUv ).rgb;
+  #else
+  else if ( uMatView == 9 ) mv = vec3( 0.5, 0.5, 1.0 );
+  #endif
   gl_FragColor = vec4( mv, 1.0 );
 }
 `;

@@ -78,7 +78,7 @@ export class SceneTree {
         } else if (el.classList.contains('eye')) {
           this.viewer.setVisible(o, !o.visible);
           this.render();
-        } else this.select(o);
+        } else this.select(this.selected === o ? null : o);
       };
       row.ondblclick = () => this.viewer.frameObject(o);
       frag.appendChild(row);
@@ -90,12 +90,21 @@ export class SceneTree {
     this.renderDetails();
   }
 
-  select(o: THREE.Object3D | null) {
+  select(o: THREE.Object3D | null, reveal = false) {
+    if (o && reveal) {
+      // expand collapsed ancestors so the row exists
+      let changed = false;
+      o.traverseAncestors((a) => { if (this.collapsed.has(a)) { this.collapsed.delete(a); changed = true; } });
+      if (changed) { this.selected = o; this.render(); }
+    }
     this.selected = o;
     this.viewer.select(o);
     for (const [obj, row] of this.rows) row.classList.toggle('sel', obj === o);
+    if (o && reveal) this.rows.get(o)?.scrollIntoView({ block: 'nearest' });
     this.renderDetails();
   }
+
+  get selection() { return this.selected; }
 
   isolateSelected() {
     this.viewer.isolate(this.selected ?? null);

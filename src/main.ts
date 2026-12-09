@@ -348,6 +348,31 @@ units.onchange = texRes.onchange = () => { viewer.units = +units.value; viewer.t
 const hdri = $<HTMLSelectElement>('hdri');
 hdri.innerHTML = HDRIS.map((h) => `<option value="${h.id}">${h.name}</option>`).join('');
 hdri.onchange = async () => { busy('HDRI…'); try { await viewer.setEnvironment(hdri.value); } finally { busy(null); } };
+const chkNeutral = $<HTMLInputElement>('chk-neutral');
+chkNeutral.onchange = async () => { busy('HDRI…'); try { await viewer.setNeutralEnv(chkNeutral.checked); } finally { busy(null); } };
+async function useHdri(name: string, url: string) {
+  busy('HDRI…');
+  try {
+    await viewer.setCustomEnvironment(name, url);
+    let opt = hdri.querySelector('option[value=custom]') as HTMLOptionElement | null;
+    if (!opt) { opt = document.createElement('option'); opt.value = 'custom'; hdri.appendChild(opt); }
+    opt.textContent = 'File: ' + name;
+    hdri.value = 'custom';
+    if (bgMode.value === 'dark' || bgMode.value === 'grey') { bgMode.value = 'blur'; viewer.setBackground('blur'); }
+  } catch (e: any) {
+    toast(`Cannot open ${name}: ${e?.message ?? e}`);
+  } finally { busy(null); }
+}
+$('btn-hdri').onclick = async () => {
+  if (platform.pickFiles) {
+    const p = await platform.pickFiles(['hdr', 'exr']);
+    if (p) useHdri(p.split(/[\\/]/).pop()!, platform.fileUrl(p));
+  } else $('hdri-input').click();
+};
+$('hdri-input').onchange = (e) => {
+  const f = (e.target as HTMLInputElement).files?.[0];
+  if (f) useHdri(f.name, URL.createObjectURL(f));
+};
 const bgMode = $<HTMLSelectElement>('bg-mode');
 bgMode.onchange = () => viewer.setBackground(bgMode.value);
 const exposure = $<HTMLInputElement>('exposure');
@@ -442,6 +467,7 @@ viewer.renderer.domElement.addEventListener('pointermove', (e) => {
     measure.style.top = ev.clientY - r.top + 12 + 'px';
     const udim = m.uv && m.uv.x >= 0 && m.uv.y >= 0 ? 1001 + Math.floor(m.uv.x) + Math.floor(m.uv.y) * 10 : '-';
     measure.textContent =
+      `${m.mesh.name || "mesh"}\n` +
       `UV  ${m.uv ? m.uv.x.toFixed(3) + ', ' + m.uv.y.toFixed(3) : '-'}   UDIM ${udim}\n` +
       `${fmt(perMeter * viewer.texRes)} px/m @${viewer.texRes}\n` +
       `1 tile = ${fmt(1 / perMeter)} m\n` +
@@ -450,6 +476,22 @@ viewer.renderer.domElement.addEventListener('pointermove', (e) => {
   mq = e;
 });
 viewer.renderer.domElement.addEventListener('pointerleave', () => (measure.hidden = true));
+
+// click (without dragging) in the viewport: select the mesh under the cursor, or deselect on empty space
+{
+  const cv = viewer.renderer.domElement;
+  let down: { x: number; y: number } | null = null;
+  cv.addEventListener('pointerdown', (e) => { down = e.button === 0 ? { x: e.clientX, y: e.clientY } : null; });
+  cv.addEventListener('pointerup', (e) => {
+    if (!down || e.button !== 0 || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 4) return;
+    down = null;
+    if (viewer.view === 'plane') return;
+    const r = cv.getBoundingClientRect();
+    const ndc = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+    const hit = viewer.pick(ndc);
+    tree.select(hit ? hit.mesh : null, true);
+  });
+}
 chkMeasure.onchange = () => { if (!chkMeasure.checked) measure.hidden = true; };
 
 // ------------------------------------------------------------------ panels refresh
@@ -542,7 +584,11 @@ window.addEventListener('keydown', (e) => {
   if (e.ctrlKey && e.key.toLowerCase() === 'o') { e.preventDefault(); $('btn-open').click(); return; }
   if (e.ctrlKey && e.key === 'Tab') { e.preventDefault(); cycleTab(e.shiftKey ? -1 : 1); return; }
   if (e.ctrlKey && e.key.toLowerCase() === 'w') { e.preventDefault(); if (active) closeDoc(active); return; }
-  if (e.key === 'Escape') { slotMenu.hidden = true; recentMenu.hidden = true; return; }
+  if (e.key === 'Escape') {
+    if (!slotMenu.hidden || !recentMenu.hidden) { slotMenu.hidden = true; recentMenu.hidden = true; }
+    else tree.select(null);
+    return;
+  }
   // Blender numpad views: 1 front, 3 right, 7 top (Ctrl = opposite side), . frame selection
   const np: Record<string, [number, number, number]> = { Numpad1: [0, 0, 1], Numpad3: [1, 0, 0], Numpad7: [0, 1, 0] };
   if (np[e.code]) {

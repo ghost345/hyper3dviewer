@@ -2,9 +2,10 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { ViewHelper } from 'three/examples/jsm/helpers/ViewHelper.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { softStudio, contrastStudio, neutralDome } from './envScenes';
 import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
 import { U, TexMode, ensureViewAttributes, patchMaterial, makeLabelAtlas } from './shaderPatch';
-import { meshesOf, listUVChannels, selectUVChannel, uvBounds, computeUVStats, triangleRatio, udimGridGeometry } from './uvTools';
+import { meshesOf, listUVChannels, selectUVChannel, uvBounds, computeUVStats, triangleRatio, udimGridGeometry, UVIndex, ratioOf } from './uvTools';
 import type { Loaded } from './loaders';
 import { inspectMesh, disposeInspection, poseSeams, type MeshInspection, type UVIssueStats } from './inspect';
 import { VertexNormalsHelper } from 'three/examples/jsm/helpers/VertexNormalsHelper.js';
@@ -30,13 +31,16 @@ interface DocRT {
 export type ViewMode = 'model' | 'uv' | 'plane';
 
 export const HDRIS = [
-  { id: 'studio', name: 'Studio (procedural)', file: '' },
-  { id: 'venice', name: 'Venice sunset', file: 'hdri/venice_sunset_1k.hdr' },
-  { id: 'quarry', name: 'Quarry, day', file: 'hdri/quarry_01_1k.hdr' },
-  { id: 'spruit', name: 'Sunrise, field', file: 'hdri/spruit_sunrise_1k.hdr' },
+  { id: 'soft', name: 'Studio soft (procedural)', file: '', scene: softStudio },
+  { id: 'contrast', name: 'Studio contrast (procedural)', file: '', scene: contrastStudio },
+  { id: 'neutral', name: 'Neutral grey (procedural)', file: '', scene: neutralDome },
+  { id: 'room', name: 'Room (procedural, bright)', file: '', scene: () => new RoomEnvironment() },
+  { id: 'mono', name: 'Grey photo studio', file: 'hdri/monochrome_studio_02_1k.hdr' },
+  { id: 'ferndale', name: 'Interior studio', file: 'hdri/ferndale_studio_04_1k.hdr' },
   { id: 'overpass', name: 'City overcast', file: 'hdri/pedestrian_overpass_1k.hdr' },
+  { id: 'quarry', name: 'Outdoor day', file: 'hdri/quarry_01_1k.hdr' },
   { id: 'night', name: 'Night', file: 'hdri/moonless_golf_1k.hdr' },
-];
+] as { id: string; name: string; file: string; scene?: () => THREE.Scene }[];
 
 const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 
@@ -111,7 +115,7 @@ export class Viewer {
 
     this.wireMat = new THREE.MeshBasicMaterial({ wireframe: true, color: 0x0b0b0b, transparent: true, depthWrite: false, toneMapped: false });
     patchMaterial(this.wireMat, { mode: 'wire' });
-    this.selWireMat = new THREE.MeshBasicMaterial({ wireframe: true, color: 0xffa31a, transparent: true, depthWrite: false, toneMapped: false });
+    this.selWireMat = new THREE.MeshBasicMaterial({ wireframe: true, color: 0x7df9ff, transparent: true, depthWrite: false, toneMapped: false });
     patchMaterial(this.selWireMat, { mode: 'wire' });
 
     this.udimLines = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false }));
@@ -148,7 +152,7 @@ export class Viewer {
     this.plane.add(bg);
 
     this.setGrid(1, 0);
-    this.setEnvironment('studio');
+    this.setEnvironment('soft');
     new ResizeObserver(() => this.resize()).observe(canvas);
     this.resize();
     this.renderer.setAnimationLoop(() => this.tick());
@@ -793,23 +797,69 @@ export class Viewer {
   }
 
   // ---------------------------------------------------------------- environment
+  /** Neutralize the color cast of HDRIs (gray-world white balance). */
+  neutralEnv = true;
+  envId = 'soft';
+  private customEnv: { name: string; url: string } | null = null;
+
   async setEnvironment(id: string) {
-    const h = HDRIS.find((x) => x.id === id) ?? HDRIS[0];
-    let tex = this.envCache.get(h.id);
+    this.envId = id;
+    const h = HDRIS.find((x) => x.id === id);
+    const key = id + (this.neutralEnv ? '|n' : '');
+    let tex = this.envCache.get(key);
     if (!tex) {
-      if (!h.file) {
+      if (h?.scene) {
         const pmrem = new THREE.PMREMGenerator(this.renderer);
-        tex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+        tex = pmrem.fromScene(h.scene(), 0.035).texture;
         pmrem.dispose();
       } else {
-        tex = await new HDRLoader().setDataType(THREE.HalfFloatType).loadAsync(new URL(h.file, document.baseURI).href);
-        tex.mapping = THREE.EquirectangularReflectionMapping;
+        const url = id === 'custom' && this.customEnv ? this.customEnv.url : new URL((h ?? HDRIS[4]).file, document.baseURI).href;
+        const name = id === 'custom' && this.customEnv ? this.customEnv.name : (h ?? HDRIS[4]).file;
+        tex = await this.loadEquirect(url, name);
       }
-      this.envCache.set(h.id, tex);
+      this.envCache.set(key, tex);
     }
     this.envTex = tex;
     this.scene.environment = tex;
     this.applyBackground();
+  }
+
+  /** Use an .hdr/.exr file from disk as environment. */
+  async setCustomEnvironment(name: string, url: string) {
+    for (const k of [...this.envCache.keys()]) if (k.startsWith('custom')) { this.envCache.get(k)!.dispose(); this.envCache.delete(k); }
+    this.customEnv = { name, url };
+    await this.setEnvironment('custom');
+  }
+
+  setNeutralEnv(v: boolean) {
+    this.neutralEnv = v;
+    return this.setEnvironment(this.envId);
+  }
+
+  private async loadEquirect(url: string, name: string): Promise<THREE.Texture> {
+    const exr = /\.exr$/i.test(name);
+    const loader = exr
+      ? new (await import('three/examples/jsm/loaders/EXRLoader.js')).EXRLoader().setDataType(THREE.FloatType)
+      : new HDRLoader().setDataType(THREE.FloatType);
+    const tex = (await loader.loadAsync(url)) as THREE.DataTexture;
+    tex.mapping = THREE.EquirectangularReflectionMapping;
+    if (this.neutralEnv) {
+      // gray-world white balance, weighted by solid angle (cos latitude)
+      const d = tex.image.data as Float32Array, W = tex.image.width, H = tex.image.height, ch = d.length / (W * H);
+      const sum = [0, 0, 0];
+      for (let y = 0; y < H; y++) {
+        const w = Math.cos(((y + 0.5) / H - 0.5) * Math.PI);
+        for (let x = 0; x < W; x++) {
+          const i = (y * W + x) * ch;
+          sum[0] += Math.min(d[i], 50) * w; sum[1] += Math.min(d[i + 1], 50) * w; sum[2] += Math.min(d[i + 2], 50) * w;
+        }
+      }
+      const g = (sum[0] + sum[1] + sum[2]) / 3;
+      const k = sum.map((v) => (v > 0 ? g / v : 1));
+      for (let i = 0; i < d.length; i += ch) { d[i] *= k[0]; d[i + 1] *= k[1]; d[i + 2] *= k[2]; }
+      tex.needsUpdate = true;
+    }
+    return tex;
   }
 
   setBackground(mode: string) {
@@ -876,23 +926,52 @@ export class Viewer {
 
   // ---------------------------------------------------------------- measure
   private ray = new THREE.Raycaster();
-  measureAt(ndc: THREE.Vector2): { ratio: number; point: THREE.Vector3; uv: THREE.Vector2 | null } | null {
-    if (this.view !== 'model' || !this.meshes.length) return null;
+  private uvIndex: { key: unknown; idx: UVIndex } | null = null;
+  private getUVIndex(): UVIndex {
+    const key = this.cur ? this.cur.uvChannel + '|' + this.meshes.map((m) => +m.visible).join('') + '|' + this.meshes.length : '';
+    if (!this.uvIndex || this.uvIndex.key !== key || (this.uvIndex as any).loaded !== this.loaded) {
+      this.uvIndex = { key, idx: new UVIndex(this.meshes) };
+      (this.uvIndex as any).loaded = this.loaded;
+    }
+    return this.uvIndex.idx;
+  }
+
+  /** Mesh triangle under the cursor, in model view (ray) or UV view (flat layout). */
+  pick(ndc: THREE.Vector2): { mesh: THREE.Mesh; a: number; b: number; c: number; uv: THREE.Vector2 | null; ratio: number | null } | null {
+    if (!this.meshes.length || this.view === 'plane') return null;
     this.ray.setFromCamera(ndc, this.camera);
-    const hit = this.ray.intersectObjects(this.meshes, false)[0];
-    if (!hit) return null;
-    const r = triangleRatio(hit);
-    if (r === null) return null;
+    if (this.view === 'uv' && U.uMorph.value > 0.999) {
+      // intersect the layout plane, convert to UV, look the triangle up
+      const n = U.uUVNormal.value;
+      const p = new THREE.Vector3();
+      if (!this.ray.ray.intersectPlane(new THREE.Plane().setFromNormalAndCoplanarPoint(n, U.uUVOrigin.value), p)) return null;
+      p.sub(U.uUVOrigin.value);
+      const R = U.uUVRight.value, Up = U.uUVUp.value;
+      const uv = new THREE.Vector2(p.dot(R) / R.lengthSq(), p.dot(Up) / Up.lengthSq());
+      const t = this.getUVIndex().query(uv.x, uv.y);
+      if (!t) return null;
+      return { ...t, uv, ratio: ratioOf(t.mesh, t.a, t.b, t.c) };
+    }
+    if (this.view !== 'model') return null;
+    const hit = this.ray.intersectObjects(this.meshes.filter((m) => m.visible), false)[0];
+    if (!hit || !hit.face) return null;
+    const m = hit.object as THREE.Mesh, f = hit.face;
     let uv: THREE.Vector2 | null = null;
-    const f = hit.face, a = (hit.object as THREE.Mesh).geometry.getAttribute('uvView');
-    if (f && a && hit.barycoord) {
+    const a = m.geometry.getAttribute('uvView');
+    if (a && hit.barycoord) {
       const b = hit.barycoord;
       uv = new THREE.Vector2(
         a.getX(f.a) * b.x + a.getX(f.b) * b.y + a.getX(f.c) * b.z,
         a.getY(f.a) * b.x + a.getY(f.b) * b.y + a.getY(f.c) * b.z,
       );
     }
-    return { ratio: r, point: hit.point, uv };
+    return { mesh: m, a: f.a, b: f.b, c: f.c, uv, ratio: triangleRatio(hit) };
+  }
+
+  measureAt(ndc: THREE.Vector2): { ratio: number; uv: THREE.Vector2 | null; mesh: THREE.Mesh } | null {
+    const p = this.pick(ndc);
+    if (!p || p.ratio === null) return null;
+    return { ratio: p.ratio, uv: p.uv, mesh: p.mesh };
   }
 
   // ---------------------------------------------------------------- loop

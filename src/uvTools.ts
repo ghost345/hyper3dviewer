@@ -162,3 +162,62 @@ export function udimGridGeometry(b: THREE.Box2): THREE.BufferGeometry {
   g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
   return g;
 }
+
+/** Spatial hash over UV triangles, so a point in the flat layout maps back to a triangle. */
+export class UVIndex {
+  private cells = new Map<number, number[]>(); // cell -> [meshIdx, tri, meshIdx, tri, ...]
+  private res = 64;
+  private tris: { mesh: THREE.Mesh; idx: ArrayLike<number> | null }[] = [];
+
+  constructor(private meshes: THREE.Mesh[]) {
+    const R = this.res;
+    meshes.forEach((m, mi) => {
+      const g = m.geometry;
+      const uv = g.getAttribute('uvView');
+      const index = g.getIndex();
+      this.tris.push({ mesh: m, idx: index ? (index.array as ArrayLike<number>) : null });
+      if (!uv || !g.getAttribute('uv') || !m.visible) return;
+      const n = index ? index.count : g.getAttribute('position').count;
+      for (let t = 0; t * 3 + 2 < n; t++) {
+        let u0 = Infinity, v0 = Infinity, u1 = -Infinity, v1 = -Infinity;
+        for (let k = 0; k < 3; k++) {
+          const i = index ? index.getX(t * 3 + k) : t * 3 + k;
+          const u = uv.getX(i), v = uv.getY(i);
+          u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v);
+        }
+        const cx0 = Math.floor(u0 * R), cx1 = Math.floor(u1 * R), cy0 = Math.floor(v0 * R), cy1 = Math.floor(v1 * R);
+        if ((cx1 - cx0 + 1) * (cy1 - cy0 + 1) > 4096) continue; // degenerate stretched triangle
+        for (let cy = cy0; cy <= cy1; cy++) for (let cx = cx0; cx <= cx1; cx++) {
+          const key = cx * 100003 + cy;
+          let c = this.cells.get(key);
+          if (!c) this.cells.set(key, (c = []));
+          c.push(mi, t);
+        }
+      }
+    });
+  }
+
+  /** Triangle under (u, v): mesh and vertex indices, or null. */
+  query(u: number, v: number): { mesh: THREE.Mesh; a: number; b: number; c: number } | null {
+    const c = this.cells.get(Math.floor(u * this.res) * 100003 + Math.floor(v * this.res));
+    if (!c) return null;
+    for (let k = c.length - 2; k >= 0; k -= 2) { // last drawn wins
+      const { mesh, idx } = this.tris[c[k]];
+      const t = c[k + 1];
+      const a = idx ? idx[t * 3] : t * 3, b = idx ? idx[t * 3 + 1] : t * 3 + 1, cc = idx ? idx[t * 3 + 2] : t * 3 + 2;
+      const uv = mesh.geometry.getAttribute('uvView');
+      const ax = uv.getX(a), ay = uv.getY(a), bx = uv.getX(b), by = uv.getY(b), cx = uv.getX(cc), cy = uv.getY(cc);
+      const d = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay);
+      if (d === 0) continue;
+      const w1 = ((u - ax) * (cy - ay) - (cx - ax) * (v - ay)) / d;
+      const w2 = ((bx - ax) * (v - ay) - (u - ax) * (by - ay)) / d;
+      if (w1 >= 0 && w2 >= 0 && w1 + w2 <= 1) return { mesh, a, b, c: cc };
+    }
+    return null;
+  }
+}
+
+/** Texel ratio (UV units per scene unit) of one triangle. */
+export function ratioOf(mesh: THREE.Mesh, a: number, b: number, c: number): number | null {
+  return triangleRatio({ object: mesh, face: { a, b, c } } as unknown as THREE.Intersection);
+}
