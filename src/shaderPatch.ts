@@ -18,6 +18,7 @@ export const U = {
   uDensRef: { value: 1 },
   uWireColor: { value: new THREE.Color(0x111111) },
   uWireOpacity: { value: 1 },
+  uMatView: { value: 0 },
 };
 
 /** Texture modes (keep in sync with the UI buttons). */
@@ -30,6 +31,38 @@ export const TexMode = {
   User: 5,
   Clay: 6,
 } as const;
+
+/** Material channel shown instead of the shaded result (0 = normal shading). */
+export const MatView = { Off: 0, BaseColor: 1, Roughness: 2, Metallic: 3, Normal: 4, AO: 5, Emissive: 6, Alpha: 7, UV: 8 } as const;
+
+const MATVIEW = /* glsl */ `
+if ( uMatView > 0 ) {
+  vec3 mv = vec3( 0.0 );
+  if ( uMatView == 1 ) mv = linearToOutputTexel( vec4( diffuseColor.rgb, 1.0 ) ).rgb;
+  #ifdef STANDARD
+  else if ( uMatView == 2 ) mv = vec3( roughnessFactor );
+  else if ( uMatView == 3 ) mv = vec3( metalnessFactor );
+  #else
+  else if ( uMatView == 2 || uMatView == 3 ) mv = vec3( 1.0, 0.0, 1.0 );
+  #endif
+  #ifdef H3_NORMAL
+  else if ( uMatView == 4 ) mv = normalize( ( vec4( normal, 0.0 ) * viewMatrix ).xyz ) * 0.5 + 0.5;
+  #endif
+  #ifdef USE_AOMAP
+  else if ( uMatView == 5 ) mv = vec3( texture2D( aoMap, vAoMapUv ).r );
+  #else
+  else if ( uMatView == 5 ) mv = vec3( 1.0 );
+  #endif
+  #ifdef H3_EMISSIVE
+  else if ( uMatView == 6 ) mv = linearToOutputTexel( vec4( totalEmissiveRadiance, 1.0 ) ).rgb;
+  #else
+  else if ( uMatView == 6 ) mv = vec3( 0.0 );
+  #endif
+  else if ( uMatView == 7 ) mv = vec3( diffuseColor.a );
+  else if ( uMatView == 8 ) mv = vec3( fract( vUVv ), 0.0 );
+  gl_FragColor = vec4( mv, 1.0 );
+}
+`;
 
 const VERT_HEAD = /* glsl */ `
 attribute vec2 uvView;
@@ -69,6 +102,7 @@ uniform sampler2D uLabels;
 uniform int uChannel;
 uniform float uDensRef;
 uniform float uMorph;
+uniform int uMatView;
 varying vec2 vUVv;
 varying float vDens;
 
@@ -166,7 +200,8 @@ export function ensureViewAttributes(geo: THREE.BufferGeometry) {
 const patched = new WeakSet<THREE.Material>();
 
 /** Patch a material in place so it supports UV morph + override textures. */
-export function patchMaterial(mat: THREE.Material, opts: { wire?: boolean } = {}) {
+export function patchMaterial(mat: THREE.Material, opts: { mode?: 'surface' | 'wire' | 'overlay' } = {}) {
+  const mode = opts.mode ?? 'surface';
   if (patched.has(mat)) return;
   patched.add(mat);
   const prev = mat.onBeforeCompile;
@@ -180,20 +215,26 @@ export function patchMaterial(mat: THREE.Material, opts: { wire?: boolean } = {}
       v = v.replace('#include <defaultnormal_vertex>', '#include <defaultnormal_vertex>\n' + NORMAL_FIX);
     }
     shader.vertexShader = v;
-    if (!opts.wire) {
-      shader.fragmentShader = FRAG_HEAD + shader.fragmentShader
+    if (mode === 'surface') {
+      let f = shader.fragmentShader;
+      const emissive = f.includes('totalEmissiveRadiance');
+      const hasNormal = f.includes('#include <normal_fragment_begin>');
+      // material channel view goes after colorspace conversion so data values stay raw
+      const anchor = f.includes('#include <colorspace_fragment>') ? '#include <colorspace_fragment>' : '#include <dithering_fragment>';
+      f = f.replace(anchor, anchor + '\n' + MATVIEW);
+      shader.fragmentShader = (emissive ? '#define H3_EMISSIVE\n' : '') + (hasNormal ? '#define H3_NORMAL\n' : '') + FRAG_HEAD + f
         .replace('#include <map_fragment>', FRAG_MAP)
         // Diagnostic textures must read as plain diffuse: drop metal, glow and clear-coat effects.
-        .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n if ( uTexMode > 0 ) metalnessFactor = 0.0;')
-        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n if ( uTexMode > 0 ) roughnessFactor = 0.7;')
-        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n if ( uTexMode > 0 ) totalEmissiveRadiance = vec3( 0.0 );');
-    } else {
+        .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n if ( uTexMode > 0 && uMatView == 0 ) metalnessFactor = 0.0;')
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n if ( uTexMode > 0 && uMatView == 0 ) roughnessFactor = 0.7;')
+        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n if ( uTexMode > 0 && uMatView == 0 ) totalEmissiveRadiance = vec3( 0.0 );');
+    } else if (mode === 'wire') {
       shader.fragmentShader = 'uniform float uWireOpacity;\n' + shader.fragmentShader.replace(
         '#include <opaque_fragment>', '#include <opaque_fragment>\n gl_FragColor.a *= uWireOpacity;');
     }
   };
   const prevKey = mat.customProgramCacheKey.bind(mat);
-  mat.customProgramCacheKey = () => prevKey() + (opts.wire ? '|h3w' : '|h3');
+  mat.customProgramCacheKey = () => prevKey() + '|h3' + mode;
   mat.needsUpdate = true;
 }
 

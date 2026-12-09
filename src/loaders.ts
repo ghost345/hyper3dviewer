@@ -12,6 +12,9 @@ export interface Loaded {
   splat?: boolean;
   flipV?: boolean; // UVs stored V-down (glTF)
   unitHint?: number; // scene unit in meters, when the format implies one
+  missing: string[]; // referenced files that failed to load (usually textures)
+  /** resolves when every texture request issued during loading has settled */
+  settled: Promise<void>;
 }
 
 export const MODEL_EXTS = [
@@ -28,8 +31,17 @@ export const IMAGE_EXTS = ['png', 'jpg', 'jpeg', 'webp', 'avif', 'bmp', 'gif', '
 export const extOf = (name: string) => name.split(/[?#]/)[0].split('.').pop()!.toLowerCase();
 const baseOf = (url: string) => decodeURIComponent(url.split(/[?#]/)[0].split(/[\\/]/).pop() || '').toLowerCase();
 
-export function makeManager(src: Source): THREE.LoadingManager {
-  const mgr = new THREE.LoadingManager();
+export function makeManager(src: Source, missing: string[] = []): THREE.LoadingManager {
+  let done: () => void = () => {};
+  const settled = new Promise<void>((r) => (done = r));
+  const mgr = new THREE.LoadingManager(() => done(), undefined, (url) => {
+    const name = url.startsWith('blob:') || url.startsWith('data:') ? 'встроенный файл' : decodeURIComponent(url.split(/[?#]/)[0].split(/[\\/]/).pop() || url);
+    if (!missing.includes(name)) missing.push(name);
+  });
+  (mgr as any).settled = settled;
+  // a load that never requests anything still settles
+  setTimeout(() => { if (!(mgr as any).h3started) done(); }, 0);
+  mgr.onStart = () => ((mgr as any).h3started = true);
   if (src.files) {
     mgr.setURLModifier((url) => {
       if (url.startsWith('blob:') || url.startsWith('data:')) return url;
@@ -106,7 +118,7 @@ function parseOFF(text: string): THREE.BufferGeometry {
   return g;
 }
 
-async function loadOCCT(src: Source, ext: string): Promise<Loaded> {
+async function loadOCCT(src: Source, ext: string): Promise<Raw> {
   // occt-import-js is an emscripten UMD script; load it once as a global.
   const w = window as any;
   if (!w.occtimportjs) await loadScript(LIB('occt/occt-import-js.js'));
@@ -139,7 +151,7 @@ async function loadOCCT(src: Source, ext: string): Promise<Loaded> {
   return { root: group, clips: [] };
 }
 
-async function loadAssimp(src: Source, mgr: THREE.LoadingManager, renderer: THREE.WebGLRenderer): Promise<Loaded> {
+async function loadAssimp(src: Source, mgr: THREE.LoadingManager, renderer: THREE.WebGLRenderer): Promise<Raw> {
   const w = window as any;
   if (!w.assimpjs) await loadScript(LIB('assimp/assimpjs.js'));
   const ajs = await w.assimpjs({ locateFile: (f: string) => LIB('assimp/' + f) });
@@ -175,7 +187,7 @@ async function isSplatPLY(url: string) {
   return head.includes('f_dc_0') || head.includes('scale_0');
 }
 
-async function loadSplat(src: Source, renderer: THREE.WebGLRenderer): Promise<Loaded> {
+async function loadSplat(src: Source, renderer: THREE.WebGLRenderer): Promise<Raw> {
   const { SplatMesh, SparkRenderer } = await import('@sparkjsdev/spark');
   const root = new THREE.Group();
   const spark = new SparkRenderer({ renderer });
@@ -189,9 +201,29 @@ async function loadSplat(src: Source, renderer: THREE.WebGLRenderer): Promise<Lo
   return { root, clips: [], splat: true };
 }
 
+type Raw = Omit<Loaded, 'missing' | 'settled'>;
+
 export async function loadModel(src: Source, renderer: THREE.WebGLRenderer): Promise<Loaded> {
+  const missing: string[] = [];
+  const mgr = makeManager(src, missing);
+  const raw = await loadRaw(src, renderer, mgr);
+  const l = raw as Loaded;
+  l.missing = missing;
+  l.settled = (mgr as any).settled.then(() => {
+    // textures whose image never arrived also count as missing
+    l.root.traverse((o: any) => {
+      const mats = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
+      for (const m of mats) for (const k in m) {
+        const t = m[k];
+        if (t?.isTexture && !t.image && !t.isRenderTargetTexture && !missing.includes(t.name || k)) missing.push(`${m.name || 'материал'}: ${k}`);
+      }
+    });
+  });
+  return l;
+}
+
+async function loadRaw(src: Source, renderer: THREE.WebGLRenderer, mgr: THREE.LoadingManager): Promise<Raw> {
   const ext = extOf(src.name);
-  const mgr = makeManager(src);
   const url = src.url;
   const J = 'three/examples/jsm/loaders/';
   switch (ext) {

@@ -3,6 +3,8 @@ import { Viewer, HDRIS, type ViewMode } from './viewer';
 import { loadModel, loadTexture, MODEL_EXTS, IMAGE_EXTS, extOf, type Source } from './loaders';
 import { TexMode } from './shaderPatch';
 import { platform } from './platform';
+import { SceneTree } from './tree';
+import { type Doc, type DocState, loadState, saveState, recent, pushRecent, clearRecent } from './docs';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const viewer = new Viewer($('view') as HTMLCanvasElement);
@@ -26,8 +28,130 @@ function busy(text: string | null) {
 const fmt = (v: number, d = 2) => (Math.abs(v) >= 1000 ? v.toFixed(0) : v.toPrecision(Math.max(d, 3)).replace(/\.?0+$/, ''));
 const fmtInt = (n: number) => n.toLocaleString('ru-RU');
 
-// ------------------------------------------------------------------ opening files
+// ------------------------------------------------------------------ tabs (open documents)
 let currentPath: string | null = null;
+const docs: Doc[] = [];
+let active: Doc | null = null;
+let docSeq = 0;
+const MAX_TABS = 8;
+const tree = new SceneTree($('tree-list'), $('tree-details'), viewer);
+
+function captureState(): DocState {
+  return {
+    cam: viewer.view === 'plane' ? active?.state?.cam : viewer.getCameraState(),
+    view: viewer.view === 'plane' ? 'model' : viewer.view,
+    texMode: viewer.texMode,
+    matView: +matView.value,
+    uvChannel: viewer.uvChannel,
+    units: viewer.units,
+  };
+}
+
+function saveActive() {
+  if (!active) return;
+  active.state = captureState();
+  saveState(active.key, active.state);
+}
+
+function activate(doc: Doc, first = false) {
+  if (active === doc && !first) return;
+  saveActive();
+  active = doc;
+  const st = doc.state;
+  viewer.units = st?.units ?? doc.loaded.unitHint ?? 1;
+  units.value = String(viewer.units);
+  const view = viewer.view;
+  viewer.setModel(doc.loaded);
+  if (st?.uvChannel && viewer.uvChannels.includes(st.uvChannel)) viewer.setUVChannel(st.uvChannel);
+  if (st?.cam) viewer.setCameraState(st.cam);
+  if (st?.texMode !== undefined && (st.texMode !== TexMode.User || viewer.userTex)) setTexMode(st.texMode);
+  if (st?.matView !== undefined) { matView.value = String(st.matView); viewer.setMatView(st.matView); }
+  const v = st?.view ?? (view === 'plane' ? 'model' : view);
+  viewer.setView(v, true);
+  currentPath = doc.path;
+  document.title = doc.name + ' — Hyper3DViewer';
+  tree.build(doc.loaded.root);
+  renderTabs();
+}
+
+function closeDoc(doc: Doc, activateNext = true) {
+  const i = docs.indexOf(doc);
+  if (i < 0) return;
+  if (doc === active) { saveActive(); active = null; }
+  docs.splice(i, 1);
+  viewer.disposeModel(doc.loaded);
+  if (doc.src.files && !docs.some((d) => d.src.files === doc.src.files)) doc.src.files.forEach((u) => URL.revokeObjectURL(u));
+  if (activateNext && !active) {
+    const next = docs[Math.min(i, docs.length - 1)];
+    if (next) activate(next);
+    else { tree.build(null); currentPath = null; document.title = 'Hyper3DViewer'; viewer.onChange(); }
+  }
+  renderTabs();
+}
+
+function renderTabs() {
+  const el = $('tabs');
+  el.innerHTML = '';
+  if (!docs.length) {
+    el.innerHTML = '<span id="file-name">Перетащите модель или текстуру в окно</span>';
+    return;
+  }
+  for (const d of docs) {
+    const t = document.createElement('div');
+    t.className = 'tab' + (d === active ? ' on' : '');
+    t.title = d.path ?? d.name;
+    t.innerHTML = '<span></span><button class="x" title="Закрыть (Ctrl+W)">×</button>';
+    (t.firstChild as HTMLElement).textContent = d.name;
+    t.onclick = (e) => {
+      if ((e.target as HTMLElement).classList.contains('x')) closeDoc(d);
+      else activate(d);
+    };
+    t.onauxclick = (e) => { if (e.button === 1) closeDoc(d); };
+    el.appendChild(t);
+  }
+  el.querySelector('.tab.on')?.scrollIntoView({ inline: 'nearest' });
+}
+
+function cycleTab(dir: 1 | -1) {
+  if (docs.length < 2 || !active) return;
+  const i = docs.indexOf(active);
+  activate(docs[(i + dir + docs.length) % docs.length]);
+}
+
+// remember camera when the user stops moving it, and on exit
+viewer.controls.addEventListener('end', () => saveActive());
+window.addEventListener('beforeunload', () => saveActive());
+
+// recent files menu
+const recentMenu = $('recent-menu');
+function renderRecent() {
+  const list = recent();
+  recentMenu.innerHTML = '';
+  if (!list.length) { recentMenu.innerHTML = '<div class="it dis">Пока пусто</div>'; return; }
+  for (const r of list) {
+    const it = document.createElement('div');
+    const canOpen = !!r.path && platform.isDesktop;
+    it.className = 'it' + (canOpen ? '' : ' dis');
+    it.title = r.path ?? 'В браузере файл нужно перетащить заново';
+    it.textContent = r.name;
+    const small = document.createElement('small');
+    small.textContent = r.path ? r.path.replace(/[\\/][^\\/]*$/, '') : '';
+    it.appendChild(small);
+    if (canOpen) it.onclick = () => { recentMenu.hidden = true; openPath(r.path!); };
+    recentMenu.appendChild(it);
+  }
+  const hr = document.createElement('hr');
+  recentMenu.appendChild(hr);
+  const clr = document.createElement('div');
+  clr.className = 'it';
+  clr.textContent = 'Очистить список';
+  clr.onclick = () => { clearRecent(); renderRecent(); };
+  recentMenu.appendChild(clr);
+}
+$('btn-recent').onclick = (e) => { e.stopPropagation(); renderRecent(); recentMenu.hidden = !recentMenu.hidden; };
+window.addEventListener('click', (e) => { if (!recentMenu.contains(e.target as Node)) recentMenu.hidden = true; });
+
+// ------------------------------------------------------------------ opening files
 
 export async function openSource(src: Source, path: string | null = null) {
   const ext = extOf(src.name);
@@ -39,15 +163,20 @@ export async function openSource(src: Source, path: string | null = null) {
       if (viewer.texMode === TexMode.Material || !viewer.loaded) setTexMode(TexMode.User);
       if (!viewer.loaded) setView('plane');
     } else {
+      const key = path ?? src.name;
+      const open = docs.find((d) => d.key === key);
+      if (open && path) { activate(open); return; }
       busy('Загрузка ' + src.name + '…');
       const t0 = performance.now();
       const l = await loadModel(src, viewer.renderer);
-      viewer.units = l.unitHint ?? 1;
-      units.value = String(viewer.units);
-      viewer.setModel(l);
-      currentPath = path;
-      $('file-name').textContent = src.name;
-      document.title = src.name + ' — Hyper3DViewer';
+      const doc: Doc = { id: ++docSeq, name: src.name, key, path, src, loaded: l, state: loadState(key) };
+      if (open) closeDoc(open, false); // same file name dropped again in the browser: replace
+      docs.push(doc);
+      while (docs.length > MAX_TABS) closeDoc(docs.find((d) => d !== doc)!, false);
+      activate(doc, true);
+      pushRecent(src.name, path);
+      l.settled.then(() => { if (active === doc) viewer.onChange(); });
+      setTimeout(() => { if (active === doc) { renderInfo(); } }, 2500);
       toast(`${src.name}: ${((performance.now() - t0) / 1000).toFixed(2)} с`, true);
     }
   } catch (e: any) {
@@ -170,6 +299,19 @@ envRot.oninput = () => viewer.setEnvRotation(+envRot.value);
 const chkGrid = $<HTMLInputElement>('chk-grid');
 chkGrid.onchange = () => viewer.setShowGrid(chkGrid.checked);
 
+const matView = $<HTMLSelectElement>('mat-view');
+matView.onchange = () => { viewer.setMatView(+matView.value); saveActive(); };
+for (const [id, k] of [['chk-seams', 'seams'], ['chk-issues', 'issues'], ['chk-normals', 'normals'], ['chk-tangents', 'tangents'], ['chk-skeleton', 'skeleton']] as const) {
+  const c = $<HTMLInputElement>(id);
+  c.onchange = () => {
+    if (k === 'issues' || k === 'seams') busy('Анализ UV…');
+    // let the spinner paint before the (synchronous) analysis
+    setTimeout(() => { try { viewer.setInspect(k, c.checked); } finally { busy(null); } }, 16);
+  };
+}
+$('btn-isolate').onclick = () => tree.isolateSelected();
+$('btn-showall').onclick = () => tree.showAll();
+
 // animation bar
 const animPlay = $('anim-play'), animClip = $<HTMLSelectElement>('anim-clip'), animTime = $<HTMLInputElement>('anim-time');
 const animSpeed = $<HTMLSelectElement>('anim-speed');
@@ -262,6 +404,22 @@ function renderInfo() {
     `Материалов ${mats.size}\nТекстур    ${texs.size}\n` + (bones ? `Костей     ${bones}\n` : '') +
     `Анимаций   ${l.clips.length}\nUV-каналов ${viewer.uvChannels.length}\n` +
     `Размер     ${fmt(size.x)} × ${fmt(size.y)} × ${fmt(size.z)}`;
+  if (l.missing.length) {
+    const w = document.createElement('div');
+    w.className = 'warn';
+    w.textContent = `\nНе найдены текстуры (${l.missing.length}):\n` + l.missing.slice(0, 20).join('\n') + (l.missing.length > 20 ? '\n…' : '');
+    el.appendChild(w);
+  }
+}
+
+function renderInspect() {
+  const s = viewer.issueStats;
+  const el = $('insp-stats');
+  if (!s) { el.textContent = ''; return; }
+  const pct = (n: number) => (s.tris ? ((100 * n) / s.tris).toFixed(1) : '0') + '%';
+  el.textContent =
+    `Швов (рёбер)   ${fmtInt(s.seamEdges)}\nОткрытых краёв ${fmtInt(s.borderEdges)}\n` +
+    `Перекрытия     ${fmtInt(s.overlapped)} треуг. (${pct(s.overlapped)})\nПеревёрнутые   ${fmtInt(s.flipped)} треуг. (${pct(s.flipped)})`;
 }
 
 let lastLoaded: unknown = null;
@@ -280,6 +438,8 @@ viewer.onChange = () => {
   const t: any = viewer.userTex;
   $('tex-info').textContent = t ? `${t.name} · ${t.image?.width ?? '?'}×${t.image?.height ?? '?'}` : '';
   renderStats();
+  renderInspect();
+  if (viewer.loaded) renderInfo();
 };
 viewer.onChange();
 
@@ -287,6 +447,8 @@ viewer.onChange();
 window.addEventListener('keydown', (e) => {
   if ((e.target as HTMLElement).tagName === 'INPUT' && (e.target as HTMLInputElement).type !== 'range') return;
   if (e.ctrlKey && e.key.toLowerCase() === 'o') { e.preventDefault(); $('btn-open').click(); return; }
+  if (e.ctrlKey && e.key === 'Tab') { e.preventDefault(); cycleTab(e.shiftKey ? -1 : 1); return; }
+  if (e.ctrlKey && e.key.toLowerCase() === 'w') { e.preventDefault(); if (active) closeDoc(active); return; }
   if (e.ctrlKey || e.altKey || e.metaKey) return;
   const k = e.key.toLowerCase();
   if (k === 'u') setView(viewer.view === 'uv' ? 'model' : 'uv');
@@ -295,7 +457,8 @@ window.addEventListener('keydown', (e) => {
   else if (k === 'f') viewer.frame();
   else if (k === 'w') { chkWire.checked = !chkWire.checked; viewer.setWire(chkWire.checked, chkWireUV.checked); }
   else if (k === 'g') { chkGrid.checked = !chkGrid.checked; viewer.setShowGrid(chkGrid.checked); }
-  else if (k === 'h') { $('side').classList.toggle('hidden'); $('app').classList.toggle('full'); }
+  else if (k === 'h') $('app').classList.toggle('full');
+  else if (k === 'i') { if (e.shiftKey) tree.showAll(); else tree.isolateSelected(); }
   else if (k === ' ') { e.preventDefault(); viewer.togglePlay(); }
   else if (k >= '1' && k <= '7') {
     const m = +k - 1;

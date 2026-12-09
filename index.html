@@ -13,13 +13,28 @@
 
     <div id="topbar">
       <button id="btn-open" title="Открыть файл (Ctrl+O)">Открыть</button>
-      <span id="file-name">Перетащите модель или текстуру в окно</span>
+      <div class="dd">
+        <button id="btn-recent" title="Недавние файлы">Недавние ▾</button>
+        <div id="recent-menu" class="menu" hidden></div>
+      </div>
+      <div id="tabs"><span id="file-name">Перетащите модель или текстуру в окно</span></div>
       <span class="spacer"></span>
       <div class="seg" id="seg-view" title="Режим просмотра">
         <button data-view="model" class="on" title="Модель (M)">Модель</button>
         <button data-view="uv" title="Развёртка с анимацией (U)">UV</button>
         <button data-view="plane" title="Текстура на плоскости (P)">Плоскость</button>
       </div>
+    </div>
+
+    <div id="left">
+      <div class="lhead">
+        <h3>Сцена</h3>
+        <span class="spacer"></span>
+        <button id="btn-isolate" title="Показать только выбранное (I)">Изолировать</button>
+        <button id="btn-showall" title="Показать всё (Shift+I)">Все</button>
+      </div>
+      <div id="tree-list"></div>
+      <div id="tree-details"></div>
     </div>
 
     <div id="side">
@@ -45,6 +60,19 @@
             <button data-ch="a">A</button>
           </div>
         </div>
+        <label class="row">Канал материала
+          <select id="mat-view">
+            <option value="0">шейдинг</option>
+            <option value="1">Base color</option>
+            <option value="2">Roughness</option>
+            <option value="3">Metallic</option>
+            <option value="4">Normal (мир)</option>
+            <option value="5">AO</option>
+            <option value="6">Emissive</option>
+            <option value="7">Alpha</option>
+            <option value="8">UV</option>
+          </select>
+        </label>
         <button id="btn-tex" class="wide">Загрузить текстуру…</button>
         <div id="tex-info" class="muted"></div>
       </section>
@@ -54,6 +82,16 @@
         <label class="row">UV-канал <select id="uv-channel"></select></label>
         <label class="row"><input type="checkbox" id="chk-wire"> Сетка на модели (W)</label>
         <label class="row"><input type="checkbox" id="chk-wire-uv" checked> Сетка в режиме UV</label>
+      </section>
+
+      <section>
+        <h3>Инспекция</h3>
+        <label class="row"><input type="checkbox" id="chk-seams"> <span class="sw" style="background:#ffd400"></span> UV-швы <span class="sw" style="background:#ff3df0"></span> края</label>
+        <label class="row"><input type="checkbox" id="chk-issues"> <span class="sw" style="background:#ff2a2a"></span> перекрытия <span class="sw" style="background:#3d7bff"></span> перевёрнутые</label>
+        <label class="row"><input type="checkbox" id="chk-normals"> <span class="sw" style="background:#31d17a"></span> Нормали</label>
+        <label class="row"><input type="checkbox" id="chk-tangents"> <span class="sw" style="background:#ff5a3d"></span> Тангенты</label>
+        <label class="row"><input type="checkbox" id="chk-skeleton"> Скелет</label>
+        <div id="insp-stats" class="stats"></div>
       </section>
 
       <section>

@@ -5,6 +5,25 @@ import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
 import { U, TexMode, ensureViewAttributes, patchMaterial, makeLabelAtlas } from './shaderPatch';
 import { meshesOf, listUVChannels, selectUVChannel, uvBounds, computeUVStats, triangleRatio, udimGridGeometry } from './uvTools';
 import type { Loaded } from './loaders';
+import { inspectMesh, disposeInspection, poseSeams, type MeshInspection, type UVIssueStats } from './inspect';
+import { VertexNormalsHelper } from 'three/examples/jsm/helpers/VertexNormalsHelper.js';
+import { VertexTangentsHelper } from 'three/examples/jsm/helpers/VertexTangentsHelper.js';
+
+export interface CameraState { pos: number[]; target: number[] }
+
+interface DocRT {
+  meshes: THREE.Mesh[];
+  wires: THREE.Mesh[];
+  uvChannels: string[];
+  uvChannel: string;
+  stats: ReturnType<typeof computeUVStats> | null;
+  mixer: THREE.AnimationMixer | null;
+  action: THREE.AnimationAction | null;
+  playing: boolean;
+  clip: number;
+  insp: Map<string, MeshInspection[]>; // per UV channel
+  helpers: THREE.Object3D[];
+}
 
 export type ViewMode = 'model' | 'uv' | 'plane';
 
@@ -43,7 +62,7 @@ export class Viewer {
   private showGrid = true;
   private udimLines: THREE.LineSegments;
   private wireMat: THREE.MeshBasicMaterial;
-  private wires: THREE.Mesh[] = [];
+  wires: THREE.Mesh[] = [];
   private plane: THREE.Mesh;
   private planeUniforms: typeof U;
   private morphFrom = 0;
@@ -81,7 +100,7 @@ export class Viewer {
     U.uLabels.value = makeLabelAtlas();
 
     this.wireMat = new THREE.MeshBasicMaterial({ wireframe: true, color: 0x0b0b0b, transparent: true, depthWrite: false, toneMapped: false });
-    patchMaterial(this.wireMat, { wire: true });
+    patchMaterial(this.wireMat, { mode: 'wire' });
 
     this.udimLines = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false }));
     this.udimLines.matrixAutoUpdate = false;
@@ -136,64 +155,97 @@ export class Viewer {
   }
 
   // ---------------------------------------------------------------- model
-  setModel(l: Loaded) {
-    this.clearModel();
-    this.loaded = l;
-    this.content.add(l.root);
-    this.meshes = meshesOf(l.root);
-    for (const m of this.meshes) {
-      ensureViewAttributes(m.geometry);
-      m.frustumCulled = false;
-      const mats = Array.isArray(m.material) ? m.material : [m.material];
-      for (const mat of mats) {
-        mat.polygonOffset = true;
-        mat.polygonOffsetFactor = 1;
-        mat.polygonOffsetUnits = 1;
-        patchMaterial(mat);
-      }
-      this.addWire(m);
-    }
-    this.uvChannels = listUVChannels(this.meshes);
-    this.uvChannel = this.uvChannels[0] ?? 'uv';
-    selectUVChannel(this.meshes, this.uvChannel, !!l.flipV);
-    this.recomputeStats();
+  /** Runtime state kept per open model, so switching tabs is instant. */
+  private rt = new WeakMap<Loaded, DocRT>();
 
-    if (l.clips.length) {
-      this.mixer = new THREE.AnimationMixer(l.root);
-      this.playClip(0);
+  /** Shows `l` (attaching it the first time). The previous model stays in memory. */
+  setModel(l: Loaded, opts: { frame?: boolean } = {}) {
+    this.detach();
+    let r = this.rt.get(l);
+    const first = !r;
+    if (!r) {
+      const meshes = meshesOf(l.root);
+      r = { meshes, wires: [], uvChannels: listUVChannels(meshes), uvChannel: 'uv', stats: null, mixer: null, action: null, playing: false, clip: 0, insp: new Map(), helpers: [] };
+      r.uvChannel = r.uvChannels[0] ?? 'uv';
+      for (const m of meshes) {
+        ensureViewAttributes(m.geometry);
+        m.frustumCulled = false;
+        const mats = Array.isArray(m.material) ? m.material : [m.material];
+        for (const mat of mats) {
+          mat.polygonOffset = true;
+          mat.polygonOffsetFactor = 1;
+          mat.polygonOffsetUnits = 1;
+          patchMaterial(mat);
+        }
+        r.wires.push(this.addWire(m));
+      }
+      if (l.clips.length) r.mixer = new THREE.AnimationMixer(l.root);
+      this.rt.set(l, r);
     }
-    this.frame();
+    this.loaded = l;
+    this.cur = r;
+    this.content.add(l.root);
+    this.meshes = r.meshes;
+    this.wires = r.wires;
+    this.uvChannels = r.uvChannels;
+    this.uvChannel = r.uvChannel;
+    selectUVChannel(this.meshes, this.uvChannel, !!l.flipV);
+    if (!r.stats) this.recomputeStats(); else { this.stats = r.stats; U.uDensRef.value = r.stats.median; }
+    this.mixer = r.mixer;
+    if (first && l.clips.length) this.playClip(0);
+    else { this.action = r.action; this.playing = r.playing; }
+    if (first || opts.frame) this.frame();
+    else this.setGrid(this.bounds().getBoundingSphere(new THREE.Sphere()).radius, this.bounds().min.y);
     if (this.view === 'plane') this.setView('model', true);
+    else if (this.view === 'uv') this.layoutUV();
     this.updateWireVis();
+    this.refreshInspection();
     this.dirty = true;
     this.onChange();
   }
 
-  clearModel() {
-    this.mixer?.stopAllAction();
+  private cur: DocRT | null = null;
+
+  /** Removes the current model from the scene, keeping it in memory. */
+  detach() {
+    const l = this.loaded, r = this.cur;
+    if (!l || !r) return;
+    r.uvChannel = this.uvChannel;
+    r.action = this.action;
+    r.playing = this.playing;
+    this.clearHelpers();
+    this.content.remove(l.root);
+    this.loaded = null;
+    this.cur = null;
+    this.meshes = [];
+    this.wires = [];
+    this.stats = null;
     this.mixer = null;
     this.action = null;
     this.playing = false;
-    for (const w of this.wires) w.removeFromParent();
-    this.wires = [];
-    if (this.loaded) {
-      this.content.remove(this.loaded.root);
-      this.loaded.root.traverse((o: any) => {
-        o.geometry?.dispose?.();
-        const mats = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
-        for (const m of mats) {
-          for (const k in m) if (m[k]?.isTexture) m[k].dispose();
-          m.dispose();
-        }
-        o.dispose?.();
-      });
-    }
-    this.loaded = null;
-    this.meshes = [];
-    this.stats = null;
   }
 
-  private addWire(m: THREE.Mesh) {
+  /** Frees GPU memory of a model that is no longer open anywhere. */
+  disposeModel(l: Loaded) {
+    if (this.loaded === l) this.detach();
+    const r = this.rt.get(l);
+    r?.mixer?.stopAllAction();
+    r?.insp.forEach((list) => list.forEach(disposeInspection));
+    this.rt.delete(l);
+    l.root.traverse((o: any) => {
+      if (o.userData?.h3helper) return;
+      o.geometry?.dispose?.();
+      const mats = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
+      for (const m of mats) {
+        for (const k in m) if (m[k]?.isTexture) m[k].dispose();
+        m.dispose();
+      }
+      o.dispose?.();
+    });
+    if (!this.loaded) this.onChange();
+  }
+
+  private addWire(m: THREE.Mesh): THREE.Mesh {
     let w: THREE.Mesh;
     if ((m as THREE.SkinnedMesh).isSkinnedMesh) {
       const sm = m as THREE.SkinnedMesh;
@@ -213,31 +265,218 @@ export class Viewer {
     w.renderOrder = 1;
     w.raycast = () => {};
     m.add(w);
-    this.wires.push(w);
+    return w;
   }
 
   private updateWireVis() {
     const m = U.uMorph.value;
     const on = this.view !== 'plane' && (m > 0.001 ? this.wireInUV : this.wireOnModel);
-    for (const w of this.wires) w.visible = on;
-    // dark wire on the model, light wire on the flat layout
+    for (const w of this.wires) w.visible = on && w.parent!.visible;
     // accent-blue wire on the model (readable on both dark and light materials), light wire on the layout
     this.wireMat.color.setRGB(0.25, 0.6, 1.0).lerp(new THREE.Color(0.88, 0.88, 0.88), m);
     U.uWireOpacity.value = m > 0.001 ? 0.7 : 0.75;
+    for (const h of this.helpers) if (h.userData.h3modelOnly) h.visible = m < 0.001 && this.view === 'model';
   }
 
   setUVChannel(name: string) {
     this.uvChannel = name;
+    if (this.cur) this.cur.uvChannel = name;
     selectUVChannel(this.meshes, name, !!this.loaded?.flipV);
     this.recomputeStats();
     if (this.view === 'uv') this.layoutUV();
+    this.refreshInspection();
     this.dirty = true;
     this.onChange();
   }
 
   recomputeStats() {
     this.stats = this.meshes.length ? computeUVStats(this.meshes) : null;
+    if (this.cur) this.cur.stats = this.stats;
     U.uDensRef.value = this.stats?.median ?? 1;
+  }
+
+  // ---------------------------------------------------------------- inspection
+  inspect = { seams: false, issues: false, normals: false, tangents: false, skeleton: false };
+  issueStats: UVIssueStats | null = null;
+  private helpers: THREE.Object3D[] = [];
+
+  setInspect(k: keyof Viewer['inspect'], v: boolean) {
+    this.inspect[k] = v;
+    this.refreshInspection();
+    this.onChange();
+  }
+
+  private clearHelpers() {
+    for (const h of this.helpers) {
+      h.removeFromParent();
+      if (h.userData.h3dispose) (h as any).dispose?.();
+    }
+    this.helpers = [];
+  }
+
+  /** Rebuilds seam/issue overlays and normal/tangent/skeleton helpers for the current model. */
+  refreshInspection() {
+    this.clearHelpers();
+    const r = this.cur, l = this.loaded;
+    this.issueStats = null;
+    if (!r || !l) return;
+    if (this.inspect.seams || this.inspect.issues) {
+      let list = r.insp.get(this.uvChannel);
+      if (!list) {
+        list = this.meshes.map((m) => inspectMesh(m));
+        r.insp.set(this.uvChannel, list);
+      }
+      const tot: UVIssueStats = { tris: 0, flipped: 0, overlapped: 0, seamEdges: 0, borderEdges: 0 };
+      list.forEach((ins, i) => {
+        const m = this.meshes[i];
+        for (const k of Object.keys(tot) as (keyof UVIssueStats)[]) tot[k] += ins.stats[k];
+        if (this.inspect.seams && ins.seams) { m.add(ins.seams); ins.seams.visible = m.visible; this.helpers.push(ins.seams); }
+        if (this.inspect.issues && ins.issues) { m.add(ins.issues); ins.issues.visible = m.visible; this.helpers.push(ins.issues); }
+      });
+      this.issueStats = tot;
+    }
+    const b = this.bounds();
+    const len = b.getSize(new THREE.Vector3()).length() * 0.012;
+    let budget = 400_000; // vertices, keeps helpers cheap on dense meshes
+    for (const m of this.meshes) {
+      if (!m.visible) continue;
+      const n = m.geometry.getAttribute('position').count;
+      if (n > budget) continue;
+      if (this.inspect.normals && m.geometry.getAttribute('normal')) {
+        const h = new VertexNormalsHelper(m, len, 0x31d17a);
+        h.userData.h3modelOnly = true;
+        h.userData.h3dispose = true;
+        h.userData.h3helper = true;
+        this.scene.add(h);
+        this.helpers.push(h);
+        budget -= n;
+      }
+      if (this.inspect.tangents) {
+        const g = m.geometry;
+        if (!g.getAttribute('tangent') && g.getIndex() && g.getAttribute('normal') && g.getAttribute('uv')) {
+          try { g.computeTangents(); } catch { /* degenerate UVs */ }
+        }
+        if (g.getAttribute('tangent')) {
+          const h = new VertexTangentsHelper(m, len, 0xff5a3d);
+          h.userData.h3modelOnly = true;
+          h.userData.h3dispose = true;
+          h.userData.h3helper = true;
+          this.scene.add(h);
+          this.helpers.push(h);
+          budget -= n;
+        }
+      }
+    }
+    if (this.inspect.skeleton) {
+      l.root.traverse((o) => {
+        const sm = o as THREE.SkinnedMesh;
+        if (sm.isSkinnedMesh && !this.helpers.some((h) => (h as any).root === sm.skeleton.bones[0])) {
+          const h = new THREE.SkeletonHelper(sm.skeleton.bones[0].parent ?? sm.skeleton.bones[0]);
+          h.userData.h3modelOnly = true;
+          h.userData.h3dispose = true;
+          h.userData.h3helper = true;
+          (h.material as THREE.LineBasicMaterial).depthTest = false;
+          h.renderOrder = 5;
+          this.scene.add(h);
+          this.helpers.push(h);
+        }
+      });
+    }
+    this.poseHelpers();
+    this.updateWireVis();
+    this.dirty = true;
+  }
+
+  /** Seams on skinned or morphed meshes follow the animation (CPU, seams only). */
+  poseHelpers() {
+    for (const h of this.helpers) {
+      const m = h.parent as THREE.Mesh | null;
+      if (m && (h as THREE.LineSegments).isLineSegments && ((m as THREE.SkinnedMesh).isSkinnedMesh || m.morphTargetInfluences)) {
+        poseSeams(h as THREE.LineSegments, m);
+      }
+    }
+  }
+
+  /** Visibility / isolate from the scene tree. */
+  setVisible(o: THREE.Object3D, v: boolean) {
+    o.visible = v;
+    this.afterVisibility();
+  }
+
+  isolate(o: THREE.Object3D | null) {
+    if (!this.loaded) return;
+    if (!o) {
+      this.loaded.root.traverse((x) => { if (!x.userData.h3helper) x.visible = true; });
+    } else {
+      const keep = new Set<THREE.Object3D>();
+      o.traverse((x) => keep.add(x));
+      o.traverseAncestors((x) => keep.add(x));
+      this.loaded.root.traverse((x) => {
+        if (x.userData.h3helper) return;
+        if ((x as THREE.Mesh).isMesh || (x as THREE.Points).isPoints || (x as THREE.Line).isLine) x.visible = keep.has(x);
+        else if (keep.has(x)) x.visible = true;
+      });
+    }
+    this.afterVisibility();
+  }
+
+  private afterVisibility() {
+    this.updateWireVis();
+    this.refreshInspection();
+    if (this.view === 'uv') this.layoutUV();
+    this.dirty = true;
+    this.onChange();
+  }
+
+  /** Bounding-box highlight for the object picked in the tree. */
+  private selBox: THREE.Box3Helper | null = null;
+  select(o: THREE.Object3D | null) {
+    if (this.selBox) { this.scene.remove(this.selBox); this.selBox.dispose(); this.selBox = null; }
+    if (o) {
+      const b = new THREE.Box3().setFromObject(o, true);
+      if (!b.isEmpty()) {
+        this.selBox = new THREE.Box3Helper(b, 0xffc640);
+        this.selBox.userData.h3helper = true;
+        this.scene.add(this.selBox);
+      }
+    }
+    this.dirty = true;
+  }
+
+  frameObject(o: THREE.Object3D) {
+    const b = new THREE.Box3().setFromObject(o, true);
+    if (b.isEmpty()) return;
+    const sphere = b.getBoundingSphere(new THREE.Sphere());
+    const dir = this.camera.position.clone().sub(this.controls.target).normalize();
+    const fov = THREE.MathUtils.degToRad(this.camera.fov);
+    const dist = Math.max(sphere.radius, 1e-4) / Math.sin(Math.min(fov, fov * this.camera.aspect) / 2) * 1.05;
+    this.camera.position.copy(sphere.center).addScaledVector(dir, dist);
+    this.controls.target.copy(sphere.center);
+    this.controls.update();
+    this.dirty = true;
+  }
+
+  // ---------------------------------------------------------------- camera state (per file)
+  getCameraState(): CameraState {
+    return { pos: this.camera.position.toArray(), target: this.controls.target.toArray() };
+  }
+
+  setCameraState(c: CameraState) {
+    if (this.view === 'plane') return;
+    this.camera.position.fromArray(c.pos);
+    this.controls.target.fromArray(c.target);
+    const d = this.camera.position.distanceTo(this.controls.target);
+    this.camera.near = Math.max(d / 1000, 1e-5);
+    this.camera.far = d * 400;
+    this.camera.updateProjectionMatrix();
+    this.controls.update();
+    this.dirty = true;
+  }
+
+  setMatView(v: number) {
+    U.uMatView.value = v;
+    this.dirty = true;
+    this.onChange();
   }
 
   // ---------------------------------------------------------------- camera
@@ -510,6 +749,7 @@ export class Viewer {
     this.action = this.mixer.clipAction(clip);
     this.action.play();
     this.playing = true;
+    if (this.cur) this.cur.clip = i;
     this.onChange();
   }
 
@@ -523,6 +763,7 @@ export class Viewer {
     if (!this.action || !this.mixer) return;
     this.action.time = t * this.action.getClip().duration;
     this.mixer.update(0);
+    this.poseHelpers();
     this.dirty = true;
   }
 
@@ -570,6 +811,7 @@ export class Viewer {
     }
     if (this.mixer && this.playing) {
       this.mixer.update(dt * this.speed);
+      this.poseHelpers();
       busy = true;
     }
     if (this.loaded?.splat) busy = true;
