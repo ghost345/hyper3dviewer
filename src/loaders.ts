@@ -410,6 +410,8 @@ export async function loadTexture(src: Source, renderer: THREE.WebGLRenderer, vU
     t.needsUpdate = true;
   }
   if (!(t as any).isCompressedTexture && !(t instanceof THREE.Texture && t.image instanceof ImageBitmap)) t.flipY = vUp;
+  // orientation of the pixels as uploaded: true = row 0 is the bottom (v = 0)
+  if (!(t as any).isCompressedTexture) t.userData.vUp = vUp;
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.anisotropy = renderer.capabilities.getMaxAnisotropy();
   t.name = src.name;

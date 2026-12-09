@@ -7,6 +7,7 @@ import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
 import { U, TexMode, ensureViewAttributes, patchMaterial, makeLabelAtlas } from './shaderPatch';
 import { meshesOf, listUVChannels, selectUVChannel, uvBounds, computeUVStats, triangleRatio, udimGridGeometry, UVIndex, ratioOf } from './uvTools';
 import type { Loaded } from './loaders';
+import { AOPipeline, type AOMode } from './ao';
 import { inspectMesh, disposeInspection, poseSeams, type MeshInspection, type UVIssueStats } from './inspect';
 import { VertexNormalsHelper } from 'three/examples/jsm/helpers/VertexNormalsHelper.js';
 import { VertexTangentsHelper } from 'three/examples/jsm/helpers/VertexTangentsHelper.js';
@@ -28,7 +29,7 @@ interface DocRT {
   helpers: THREE.Object3D[];
 }
 
-export type ViewMode = 'model' | 'uv' | 'plane';
+export type ViewMode = 'model' | 'uv';
 
 export const HDRIS = [
   { id: 'soft', name: 'Studio soft (procedural)', file: '', scene: softStudio },
@@ -126,7 +127,7 @@ export class Viewer {
 
     // Texture plane: its own copy of the uniforms so it can show a different texture mode.
     this.planeUniforms = { ...U, uTexMode: { value: TexMode.User }, uMorph: { value: 0 } };
-    const pm = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, transparent: true });
+    const pm = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, transparent: true, toneMapped: false });
     const pu = this.planeUniforms;
     pm.onBeforeCompile = (s) => {
       Object.assign(s.uniforms, pu);
@@ -135,19 +136,23 @@ export class Viewer {
     const pmPrev = pm.onBeforeCompile;
     pm.onBeforeCompile = (s, r) => { pmPrev.call(pm, s, r); Object.assign(s.uniforms, pu); };
     pm.customProgramCacheKey = () => 'h3plane';
-    const pg = new THREE.PlaneGeometry(1, 1);
+    // Texture backdrop of the UV view: covers UV tile 0..1, placed with the layout's basis.
+    const pg = new THREE.PlaneGeometry(1, 1).translate(0.5, 0.5, 0);
     ensureViewAttributes(pg);
     this.plane = new THREE.Mesh(pg, pm);
     this.plane.visible = false;
+    this.plane.matrixAutoUpdate = false;
+    this.plane.frustumCulled = false;
     this.plane.userData.h3helper = true;
     this.scene.add(this.plane);
     // checkerboard backdrop shows texture alpha
-    const bg = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShaderMaterial({
+    const bg = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).translate(0.5, 0.5, 0), new THREE.ShaderMaterial({
       vertexShader: 'varying vec2 vU; void main(){ vU = uv; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }',
       fragmentShader: 'uniform vec2 uAsp; varying vec2 vU; void main(){ vec2 c=floor(vU*uAsp*16.); float k=mod(c.x+c.y,2.); gl_FragColor=vec4(vec3(mix(0.18,0.26,k)),1.); }',
       uniforms: { uAsp: { value: new THREE.Vector2(1, 1) } },
     }));
-    bg.position.z = -0.001;
+    bg.position.z = -1;
+    bg.frustumCulled = false;
     bg.userData.h3helper = true;
     this.plane.add(bg);
 
@@ -167,7 +172,28 @@ export class Viewer {
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    this.ao?.setSize();
     this.dirty = true;
+  }
+
+  // ---------------------------------------------------------------- ambient occlusion
+  aoMode: AOMode = 'off';
+  private ao: AOPipeline | null = null;
+
+  setAO(mode: AOMode) {
+    this.aoMode = mode;
+    if (mode !== 'off' && !this.ao) {
+      this.ao = new AOPipeline(this.renderer, this.scene, this.camera);
+      this.syncAO();
+    }
+    if (this.ao) this.ao.mode = mode;
+    this.dirty = true;
+  }
+
+  private syncAO() {
+    if (!this.ao) return;
+    this.ao.setMeshes(this.meshes);
+    this.ao.setScale(this.bounds().getBoundingSphere(new THREE.Sphere()).radius);
   }
 
   // ---------------------------------------------------------------- model
@@ -176,6 +202,8 @@ export class Viewer {
 
   /** Shows `l` (attaching it the first time). The previous model stays in memory. */
   setModel(l: Loaded, opts: { frame?: boolean } = {}) {
+    // the caller re-enters the UV view after restoring this file's camera
+    if (this.view === 'uv') this.setView('model', true);
     this.detach();
     let r = this.rt.get(l);
     const first = !r;
@@ -212,11 +240,11 @@ export class Viewer {
     else { this.action = r.action; this.playing = r.playing; }
     if (first || opts.frame) this.frame();
     else this.setGrid(this.bounds().getBoundingSphere(new THREE.Sphere()).radius, this.bounds().min.y);
-    if (this.view === 'plane') this.setView('model', true);
-    else if (this.view === 'uv') this.layoutUV();
     this.selected.clear();
     this.selObject = null;
-    for (const m of this.meshes) for (const mat of Array.isArray(m.material) ? m.material : [m.material]) mat.visible = !this.wireDisplay;
+    this.applyFaceVis();
+    this.applyFilter();
+    this.syncAO();
     this.updateWireVis();
     this.refreshInspection();
     this.dirty = true;
@@ -289,13 +317,13 @@ export class Viewer {
 
   private updateWireVis() {
     const m = U.uMorph.value;
-    const on = this.view !== 'plane' && (m > 0.001 ? this.wireInUV : this.wireOnModel);
-    const showAll = on || (this.wireDisplay && this.view !== 'plane');
+    const on = m > 0.001 ? this.wireInUV : this.wireOnModel;
+    const showAll = on || this.wireDisplay;
     for (const w of this.wires) {
       const sel = this.selected.has(w.parent as THREE.Mesh);
       w.material = sel ? this.selWireMat : this.wireMat;
       w.renderOrder = sel ? 2 : 1;
-      w.visible = (showAll || (sel && this.view !== 'plane')) && w.parent!.visible;
+      w.visible = (showAll || sel) && w.parent!.visible;
     }
     // accent-blue wire on the model (readable on both dark and light materials), light wire on the layout
     this.wireMat.color.setRGB(0.25, 0.6, 1.0).lerp(new THREE.Color(0.88, 0.88, 0.88), m);
@@ -447,6 +475,7 @@ export class Viewer {
   }
 
   private afterVisibility() {
+    this.ao?.invalidateGeometry();
     this.updateWireVis();
     this.refreshInspection();
     if (this.view === 'uv') this.layoutUV();
@@ -462,6 +491,7 @@ export class Viewer {
     this.selObject = o;
     o?.traverse((x) => { if ((x as THREE.Mesh).isMesh && !x.userData.h3helper) this.selected.add(x as THREE.Mesh); });
     this.updateWireVis();
+    this.updateBackdrop();
     this.dirty = true;
   }
 
@@ -469,15 +499,52 @@ export class Viewer {
   wireDisplay = false;
   setWireDisplay(v: boolean) {
     this.wireDisplay = v;
-    for (const m of this.meshes) {
-      const mats = Array.isArray(m.material) ? m.material : [m.material];
-      for (const mat of mats) mat.visible = !v;
-    }
+    this.applyFaceVis();
     this.wireMat.depthTest = !v;
     this.selWireMat.depthTest = !v;
     this.updateWireVis();
     this.dirty = true;
     this.onChange();
+  }
+
+  /** Surfaces are hidden in wireframe display, and in the UV view when "faces" is off. */
+  uvFaces = true;
+  private applyFaceVis() {
+    const hide = this.wireDisplay || (!this.uvFaces && this.view === 'uv' && U.uMorph.value > 0.999);
+    for (const m of this.meshes) {
+      const mats = Array.isArray(m.material) ? m.material : [m.material];
+      for (const mat of mats) mat.visible = !hide;
+    }
+  }
+
+  setUVFaces(v: boolean) {
+    this.uvFaces = v;
+    this.applyFaceVis();
+    this.dirty = true;
+  }
+
+  /** Nearest-neighbour sampling: see individual texels of stylized / low-res textures. */
+  nearest = false;
+  setNearest(v: boolean) {
+    this.nearest = v;
+    this.applyFilter();
+    this.dirty = true;
+  }
+
+  private applyFilter() {
+    const texs = new Set<THREE.Texture>();
+    if (this.userTex) texs.add(this.userTex);
+    for (const m of this.meshes) {
+      for (const mat of Array.isArray(m.material) ? m.material : [m.material]) {
+        for (const k in mat) { const t = (mat as any)[k]; if (t?.isTexture && !t.isRenderTargetTexture) texs.add(t); }
+      }
+    }
+    const f = this.nearest ? THREE.NearestFilter : THREE.LinearFilter;
+    for (const t of texs) {
+      if (t.magFilter === f || (t as any).isCubeTexture) continue;
+      t.magFilter = f;
+      t.needsUpdate = true;
+    }
   }
 
   frameObject(o: THREE.Object3D) {
@@ -495,11 +562,13 @@ export class Viewer {
 
   // ---------------------------------------------------------------- camera state (per file)
   getCameraState(): CameraState {
+    // in the UV view the 3D camera is parked; remember the one the model was seen from
+    if (this.view === 'uv' && this.savedCam) return { pos: this.savedCam.pos.toArray(), target: this.savedCam.target.toArray() };
     return { pos: this.camera.position.toArray(), target: this.controls.target.toArray() };
   }
 
   setCameraState(c: CameraState) {
-    if (this.view === 'plane') return;
+    if (this.view === 'uv') return;
     this.camera.position.fromArray(c.pos);
     this.controls.target.fromArray(c.target);
     const d = this.camera.position.distanceTo(this.controls.target);
@@ -535,6 +604,8 @@ export class Viewer {
       n++;
     }
     if (this.texMode !== TexMode.Material) this.setTexMode(TexMode.Material);
+    this.applyFilter();
+    this.updateBackdrop();
     this.dirty = true;
     this.onChange();
     return n;
@@ -542,7 +613,7 @@ export class Viewer {
 
   /** Blender numpad views: look along -dir at the orbit target. */
   viewAxis(dir: THREE.Vector3) {
-    if (this.view === 'plane') return;
+    if (this.view === 'uv') return;
     const d = this.camera.position.distanceTo(this.controls.target);
     const v = dir.clone().normalize();
     if (Math.abs(v.y) > 0.999) v.z += 1e-4; // avoid the gimbal pole
@@ -553,7 +624,7 @@ export class Viewer {
   }
 
   gizmoClick(e: PointerEvent | MouseEvent): boolean {
-    if (!this.showGizmo || this.view === 'plane') return false;
+    if (!this.showGizmo || this.view === 'uv') return false;
     this.viewHelper.center.copy(this.controls.target);
     const hit = this.viewHelper.handleClick(e);
     if (hit) this.dirty = true;
@@ -561,6 +632,7 @@ export class Viewer {
   }
 
   orbitBy(dx: number, dy: number) {
+    if (this.view === 'uv') return;
     const h = this.renderer.domElement.clientHeight || 1;
     this.controls.rotateLeft((2 * Math.PI * dx) / h);
     this.controls.rotateUp((2 * Math.PI * dy) / h);
@@ -581,6 +653,7 @@ export class Viewer {
 
   setMatView(v: number) {
     U.uMatView.value = v;
+    this.updateBackdrop();
     this.dirty = true;
     this.onChange();
   }
@@ -594,7 +667,7 @@ export class Viewer {
   }
 
   frame(dir?: THREE.Vector3) {
-    if (this.view === 'plane') return this.framePlane();
+    if (this.view === 'uv') return this.frameUV();
     const b = this.bounds();
     const sphere = b.getBoundingSphere(new THREE.Sphere());
     const r = Math.max(sphere.radius, 1e-4);
@@ -634,17 +707,15 @@ export class Viewer {
   setView(v: ViewMode, instant = false) {
     const prev = this.view;
     if (v === prev && !instant) return;
+    if (prev === 'uv' && (v !== 'uv' || instant)) this.leaveUV();
     this.view = v;
-    if (prev === 'plane' && v !== 'plane') this.leavePlane();
     if (v === 'uv') {
-      this.layoutUV();
+      this.enterUV();
       this.startMorph(1, instant);
-    } else if (v === 'model') {
+    } else {
       this.startMorph(0, instant);
-    } else if (v === 'plane') {
-      this.startMorph(0, true);
-      this.enterPlane();
     }
+    this.applyFaceVis();
     if (this.grid) this.grid.visible = this.showGrid && v === 'model';
     this.updateWireVis();
     this.dirty = true;
@@ -658,6 +729,7 @@ export class Viewer {
     const tb = new THREE.Box2(ub.min.clone().floor(), ub.max.clone().ceil());
     if (tb.max.x <= tb.min.x) tb.max.x = tb.min.x + 1;
     if (tb.max.y <= tb.min.y) tb.max.y = tb.min.y + 1;
+    this.uvTiles.copy(tb);
     const c = this.controls.target.clone();
     const cam = this.camera;
     cam.updateMatrixWorld();
@@ -667,12 +739,16 @@ export class Viewer {
     const dist = cam.position.distanceTo(c);
     const h = 2 * dist * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2);
     const w = h * cam.aspect;
+    // a lone image keeps its pixel aspect; with a model, UV space is square
+    const img: any = this.backdropTex()?.image;
+    const ax = !this.meshes.length && img?.width && img?.height ? img.width / img.height : 1;
     const size = tb.getSize(new THREE.Vector2());
+    size.x *= ax;
     const S = 0.86 * Math.min(w / size.x, h / size.y);
     const center = tb.getCenter(new THREE.Vector2());
-    const origin = c.clone().addScaledVector(right, -center.x * S).addScaledVector(up, -center.y * S);
+    const origin = c.clone().addScaledVector(right, -center.x * S * ax).addScaledVector(up, -center.y * S);
     U.uUVOrigin.value.copy(origin);
-    U.uUVRight.value.copy(right).multiplyScalar(S);
+    U.uUVRight.value.copy(right).multiplyScalar(S * ax);
     U.uUVUp.value.copy(up).multiplyScalar(S);
     U.uUVNormal.value.copy(normal);
     // tile grid lines
@@ -682,6 +758,12 @@ export class Viewer {
     m.setPosition(origin.clone().addScaledVector(normal, dist * 0.0005));
     this.udimLines.matrix.copy(m);
     this.udimLines.matrixWorldNeedsUpdate = true;
+    // texture backdrop just behind the layout
+    const pm = new THREE.Matrix4().makeBasis(U.uUVRight.value, U.uUVUp.value, normal.clone().multiplyScalar(dist * 0.001));
+    pm.setPosition(origin.clone().addScaledVector(normal, -dist * 0.001));
+    this.plane.matrix.copy(pm);
+    this.plane.matrixWorldNeedsUpdate = true;
+    this.updateBackdrop();
   }
 
   private startMorph(to: number, instant: boolean) {
@@ -707,64 +789,94 @@ export class Viewer {
     }
   }
 
-  private enterPlane() {
-    this.savedCam = { pos: this.camera.position.clone(), target: this.controls.target.clone() };
-    this.content.visible = false;
-    this.plane.visible = true;
+  /** The UV view is a 2D editor: no orbiting, LMB pans; the 3D camera is restored on exit. */
+  private enterUV() {
+    if (!this.savedCam) this.savedCam = { pos: this.camera.position.clone(), target: this.controls.target.clone() };
     this.controls.enableRotate = false;
     this.controls.mouseButtons.LEFT = THREE.MOUSE.PAN;
-    this.controls.screenSpacePanning = true;
-    this.updatePlane();
-    this.framePlane();
+    this.controls.mouseButtons.MIDDLE = THREE.MOUSE.PAN;
+    this.layoutUV();
+    this.updateBackdrop();
   }
 
-  private leavePlane() {
-    this.content.visible = true;
-    this.plane.visible = false;
+  private leaveUV() {
     this.controls.enableRotate = true;
     this.controls.mouseButtons.LEFT = THREE.MOUSE.ROTATE;
+    this.controls.mouseButtons.MIDDLE = THREE.MOUSE.ROTATE;
+    this.plane.visible = false;
     if (this.savedCam) {
       this.camera.position.copy(this.savedCam.pos);
       this.controls.target.copy(this.savedCam.target);
       this.controls.update();
     }
+    this.savedCam = null;
   }
 
-  private updatePlane() {
-    const img: any = this.userTex?.image;
-    const aspect = img && img.width && img.height ? img.width / img.height : 1;
-    // plane lives far from the model, in its own place
-    this.plane.scale.set(aspect, 1, 1);
-    this.plane.position.set(0, 0, 0);
-    this.plane.quaternion.identity();
-    const bg = this.plane.children[0] as THREE.Mesh;
-    ((bg.material as THREE.ShaderMaterial).uniforms.uAsp.value as THREE.Vector2).set(aspect, 1);
-    // Material/density modes have no meaning on a bare plane: show the texture (or checker if none).
-    const tm = this.texMode;
-    this.planeUniforms.uTexMode.value =
-      tm === TexMode.Material || tm === TexMode.Density || tm === TexMode.Clay || tm === TexMode.User
-        ? (this.userTex ? TexMode.User : TexMode.Checker)
-        : tm;
-  }
-
-  private framePlane() {
-    const s = this.plane.scale;
-    const fov = THREE.MathUtils.degToRad(this.camera.fov);
-    const dist = Math.max(s.y, s.x / this.camera.aspect) / 2 / Math.tan(fov / 2) * 1.12;
-    this.camera.near = dist / 500;
-    this.camera.far = dist * 50;
-    this.camera.updateProjectionMatrix();
-    this.camera.position.set(0, 0, dist);
-    this.controls.target.set(0, 0, 0);
+  private frameUV() {
+    if (!this.savedCam) return;
+    this.camera.position.copy(this.savedCam.pos);
+    this.controls.target.copy(this.savedCam.target);
     this.controls.update();
+    this.layoutUV();
     this.dirty = true;
+  }
+
+  /**
+   * Texture shown under the UV layout: the custom texture, or in Material mode the map of the
+   * selected (or first) mesh for the current material channel.
+   */
+  private backdropTex(): THREE.Texture | null {
+    const tm = this.texMode;
+    if (tm === TexMode.User) return this.userTex;
+    if (tm !== TexMode.Material) return null;
+    const slot = ({ 2: 'roughnessMap', 3: 'metalnessMap', 4: 'normalMap', 9: 'normalMap', 5: 'aoMap', 6: 'emissiveMap', 7: 'alphaMap' } as Record<number, string>)[U.uMatView.value] ?? 'map';
+    const pool = this.selected.size ? [...this.selected, ...this.meshes] : this.meshes;
+    for (const m of pool) {
+      for (const mat of Array.isArray(m.material) ? m.material : [m.material]) {
+        const t = (mat as any)[slot];
+        if (t?.isTexture && t.image) return t;
+      }
+    }
+    return this.meshes.length ? null : this.userTex;
+  }
+
+  private uvTiles = new THREE.Box2(new THREE.Vector2(0, 0), new THREE.Vector2(1, 1));
+
+  private updateBackdrop() {
+    const uv = this.view === 'uv';
+    const tm = this.texMode;
+    const tex = uv ? this.backdropTex() : null;
+    const procedural = tm === TexMode.Checker || tm === TexMode.Gradient || tm === TexMode.Udim;
+    this.plane.visible = uv && (!!tex || procedural);
+    if (!this.plane.visible) return;
+    this.planeUniforms.uTexMode.value = tex ? TexMode.User : tm;
+    this.planeUniforms.uUserTex.value = tex;
+    // The backdrop spans every UV tile the layout touches and samples the texture with the same
+    // coordinates the model uses (so wrapping matches). Textures stored top row first
+    // (glTF style) are sampled at 1 - v.
+    const flip = !!tex && !(tex.userData.vUp ?? tex.flipY);
+    const tb = this.uvTiles;
+    const g = this.plane.geometry;
+    const pos = g.getAttribute('position') as THREE.BufferAttribute;
+    const a = new THREE.BufferAttribute(new Float32Array(pos.count * 2), 2);
+    const corners = [[tb.min.x, tb.max.y], [tb.max.x, tb.max.y], [tb.min.x, tb.min.y], [tb.max.x, tb.min.y]];
+    corners.forEach(([u, v], i) => { pos.setXYZ(i, u, v, 0); a.setXY(i, u, flip ? 1 - v : v); });
+    pos.needsUpdate = true;
+    g.setAttribute('uvView', a);
+    const bg = this.plane.children[0] as THREE.Mesh;
+    const w = tb.max.x - tb.min.x, h = tb.max.y - tb.min.y;
+    bg.position.set(tb.min.x, tb.min.y, -1);
+    bg.scale.set(w, h, 1);
+    const img: any = tex?.image;
+    const asp = img?.width && img?.height && !this.meshes.length ? img.width / img.height : 1;
+    ((bg.material as THREE.ShaderMaterial).uniforms.uAsp.value as THREE.Vector2).set(w * asp, h);
   }
 
   // ---------------------------------------------------------------- textures
   setTexMode(m: number) {
     this.texMode = m;
     U.uTexMode.value = m;
-    if (this.view === 'plane') this.updatePlane();
+    this.updateBackdrop();
     this.dirty = true;
     this.onChange();
   }
@@ -773,8 +885,8 @@ export class Viewer {
     this.userTex?.dispose();
     this.userTex = t;
     U.uUserTex.value = t;
-    this.planeUniforms.uUserTex.value = t;
-    if (this.view === 'plane') { this.updatePlane(); this.framePlane(); }
+    this.applyFilter();
+    if (this.view === 'uv') { this.layoutUV(); this.updateBackdrop(); }
     this.dirty = true;
     this.onChange();
   }
@@ -916,6 +1028,7 @@ export class Viewer {
     this.action.time = t * this.action.getClip().duration;
     this.mixer.update(0);
     this.poseHelpers();
+    this.ao?.invalidateGeometry();
     this.dirty = true;
   }
 
@@ -938,7 +1051,7 @@ export class Viewer {
 
   /** Mesh triangle under the cursor, in model view (ray) or UV view (flat layout). */
   pick(ndc: THREE.Vector2): { mesh: THREE.Mesh; a: number; b: number; c: number; uv: THREE.Vector2 | null; ratio: number | null } | null {
-    if (!this.meshes.length || this.view === 'plane') return null;
+    if (!this.meshes.length) return null;
     this.ray.setFromCamera(ndc, this.camera);
     if (this.view === 'uv' && U.uMorph.value > 0.999) {
       // intersect the layout plane, convert to UV, look the triangle up
@@ -985,6 +1098,7 @@ export class Viewer {
       if (k >= 1) {
         U.uMorph.value = this.morphTo;
         if (this.morphTo === 0) this.setDoubleSided(false);
+        this.applyFaceVis();
       }
       (this.udimLines.material as THREE.LineBasicMaterial).opacity = 0.5 * U.uMorph.value;
       this.updateWireVis();
@@ -993,6 +1107,7 @@ export class Viewer {
     if (this.mixer && this.playing) {
       this.mixer.update(dt * this.speed);
       this.poseHelpers();
+      this.ao?.invalidateGeometry();
       busy = true;
     }
     if (this.viewHelper.animating) {
@@ -1001,10 +1116,15 @@ export class Viewer {
       busy = true;
     }
     if (this.loaded?.splat) busy = true;
-    if (busy || this.dirty) {
+    const ao = this.ao && this.aoMode !== 'off' && U.uMorph.value === 0 && !this.wireDisplay && !this.loaded?.splat && this.meshes.length ? this.ao : null;
+    const changed = busy || this.dirty;
+    if (changed || ao?.accumulating) {
       const r = this.renderer;
-      r.render(this.scene, this.camera);
-      if (this.showGizmo && this.view !== 'plane') {
+      if (ao) {
+        if (changed) ao.reset();
+        ao.render(changed);
+      } else r.render(this.scene, this.camera);
+      if (this.showGizmo && this.view !== 'uv') {
         this.viewHelper.center.copy(this.controls.target);
         r.autoClear = false;
         this.viewHelper.render(r);

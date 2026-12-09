@@ -38,8 +38,8 @@ const tree = new SceneTree($('tree-list'), $('tree-details'), viewer);
 
 function captureState(): DocState {
   return {
-    cam: viewer.view === 'plane' ? active?.state?.cam : viewer.getCameraState(),
-    view: viewer.view === 'plane' ? 'model' : viewer.view,
+    cam: viewer.getCameraState(),
+    view: viewer.view,
     texMode: viewer.texMode,
     matView: +matView.value,
     uvChannel: viewer.uvChannel,
@@ -62,12 +62,12 @@ function activate(doc: Doc, first = false) {
   units.value = String(viewer.units);
   const view = viewer.view;
   viewer.setModel(doc.loaded);
+  viewer.setView('model', true);
   if (st?.uvChannel && viewer.uvChannels.includes(st.uvChannel)) viewer.setUVChannel(st.uvChannel);
   if (st?.cam) viewer.setCameraState(st.cam);
   if (st?.texMode !== undefined && (st.texMode !== TexMode.User || viewer.userTex)) setTexMode(st.texMode);
   if (st?.matView !== undefined) { matView.value = String(st.matView); viewer.setMatView(st.matView); }
-  const v = st?.view ?? (view === 'plane' ? 'model' : view);
-  viewer.setView(v, true);
+  viewer.setView(st?.view ?? view, true);
   currentPath = doc.path;
   document.title = doc.name + ' — Hyper3DViewer';
   tree.build(doc.loaded.root);
@@ -161,7 +161,7 @@ export async function openSource(src: Source, path: string | null = null) {
       const t = await loadTexture(src, viewer.renderer);
       viewer.setUserTexture(t);
       if (viewer.texMode === TexMode.Material || !viewer.loaded) setTexMode(TexMode.User);
-      if (!viewer.loaded) setView('plane');
+      if (!viewer.loaded) viewer.setView('uv', viewer.view === 'uv');
     } else {
       const key = path ?? src.name;
       const open = docs.find((d) => d.key === key);
@@ -340,6 +340,9 @@ checker.oninput = () => { viewer.setCheckerScale(+checker.value); $('checker-sca
 const uvSel = $<HTMLSelectElement>('uv-channel');
 uvSel.onchange = () => viewer.setUVChannel(uvSel.value);
 const chkWire = $<HTMLInputElement>('chk-wire'), chkWireUV = $<HTMLInputElement>('chk-wire-uv');
+const chkFaces = $<HTMLInputElement>('chk-uv-faces'), chkNearest = $<HTMLInputElement>('chk-nearest');
+chkFaces.onchange = () => viewer.setUVFaces(chkFaces.checked);
+chkNearest.onchange = () => viewer.setNearest(chkNearest.checked);
 chkWire.onchange = chkWireUV.onchange = () => viewer.setWire(chkWire.checked, chkWireUV.checked);
 
 const units = $<HTMLSelectElement>('units'), texRes = $<HTMLSelectElement>('tex-res');
@@ -379,6 +382,8 @@ const exposure = $<HTMLInputElement>('exposure');
 exposure.oninput = () => viewer.setExposure(+exposure.value);
 const envRot = $<HTMLInputElement>('env-rot');
 envRot.oninput = () => viewer.setEnvRotation(+envRot.value);
+const aoMode = $<HTMLSelectElement>('ao-mode');
+aoMode.onchange = () => viewer.setAO(aoMode.value as any);
 const chkGrid = $<HTMLInputElement>('chk-grid');
 chkGrid.onchange = () => viewer.setShowGrid(chkGrid.checked);
 
@@ -485,7 +490,6 @@ viewer.renderer.domElement.addEventListener('pointerleave', () => (measure.hidde
   cv.addEventListener('pointerup', (e) => {
     if (!down || e.button !== 0 || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 4) return;
     down = null;
-    if (viewer.view === 'plane') return;
     const r = cv.getBoundingClientRect();
     const ndc = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
     const hit = viewer.pick(ndc);
@@ -559,7 +563,8 @@ let lastLoaded: unknown = null;
 viewer.onChange = () => {
   segOn('seg-view', 'view', viewer.view);
   segOn('seg-shade', 'shade', viewer.wireDisplay ? 'wire' : 'solid');
-  $('nav').classList.toggle('hidden', !viewer.showGizmo || viewer.view === 'plane');
+  $('nav').classList.toggle('hidden', !viewer.showGizmo);
+  $('nav-gizmo').classList.toggle('hidden', viewer.view === 'uv');
   segOn('seg-tex', 'tex', String(viewer.texMode));
   $('anim').hidden = !viewer.loaded?.clips.length;
   animPlay.textContent = viewer.playing ? '❚❚' : '▶';
@@ -604,14 +609,20 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 'Home') { viewer.frame(); e.preventDefault(); return; }
   if (k === 'u') setView(viewer.view === 'uv' ? 'model' : 'uv');
   else if (k === 'm') setView('model');
-  else if (k === 'p') setView(viewer.view === 'plane' ? 'model' : 'plane');
+  else if (k === 'n') { chkNearest.checked = !chkNearest.checked; viewer.setNearest(chkNearest.checked); }
+  else if (k === 'o') {
+    const modes = ['off', 'ssao', 'rt'];
+    aoMode.value = modes[(modes.indexOf(aoMode.value) + 1) % modes.length];
+    viewer.setAO(aoMode.value as any);
+  }
+  else if (k === 'v') { chkFaces.checked = !chkFaces.checked; viewer.setUVFaces(chkFaces.checked); }
   else if (k === 'f') viewer.frame();
   else if (k === 'w') { chkWire.checked = !chkWire.checked; viewer.setWire(chkWire.checked, chkWireUV.checked); }
   else if (k === 'g') { chkGrid.checked = !chkGrid.checked; viewer.setShowGrid(chkGrid.checked); }
   else if (k === 'h') $('app').classList.toggle('full');
   else if (k === 'i') { if (e.shiftKey) tree.showAll(); else tree.isolateSelected(); }
   else if (k === ' ') { e.preventDefault(); viewer.togglePlay(); }
-  else if (k >= '1' && k <= '7') {
+  else if (k >= '1' && k <= '8') {
     const m = +k - 1;
     if (m === TexMode.User && !viewer.userTex) return;
     setTexMode(m);

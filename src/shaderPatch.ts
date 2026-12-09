@@ -30,6 +30,7 @@ export const TexMode = {
   Density: 4,
   User: 5,
   Clay: 6,
+  Distortion: 7,
 } as const;
 
 /** Material channel shown instead of the shaded result (0 = normal shading). */
@@ -46,7 +47,19 @@ if ( uMatView > 0 ) {
   else if ( uMatView == 2 || uMatView == 3 ) mv = vec3( 1.0, 0.0, 1.0 );
   #endif
   #ifdef H3_NORMAL
-  else if ( uMatView == 4 ) mv = normalize( ( vec4( normal, 0.0 ) * viewMatrix ).xyz ) * 0.5 + 0.5;
+  // in the UV layout show the model's own orientation, not the flat sheet's
+  else if ( uMatView == 4 ) {
+    vec3 wn = normalize( ( vec4( normal, 0.0 ) * viewMatrix ).xyz );
+    if ( uMorph > 0.001 ) {
+      // smooth vertex normal if the mesh has one, else the face normal of the original 3D triangle
+      if ( dot( vH3WN, vH3WN ) > 0.25 ) wn = normalize( vH3WN );
+      else {
+        wn = normalize( cross( dFdx( vH3WP ), dFdy( vH3WP ) ) );
+        if ( ! gl_FrontFacing ) wn = -wn;
+      }
+    }
+    mv = wn * 0.5 + 0.5;
+  }
   #endif
   #ifdef USE_AOMAP
   else if ( uMatView == 5 ) mv = vec3( texture2D( aoMap, vAoMapUv ).r );
@@ -72,6 +85,10 @@ if ( uMatView > 0 ) {
 const VERT_HEAD = /* glsl */ `
 attribute vec2 uvView;
 attribute float texDensity;
+attribute float texStretch;
+varying float vStretch;
+varying vec3 vH3WN;
+varying vec3 vH3WP;
 uniform float uMorph;
 uniform vec3 uUVOrigin, uUVRight, uUVUp, uUVNormal;
 varying vec2 vUVv;
@@ -87,15 +104,18 @@ vec4 h3p = vec4( transformed, 1.0 );
   h3p = instanceMatrix * h3p;
 #endif
 h3p = modelMatrix * h3p;
+vH3WP = h3p.xyz;
 vec3 h3uv = uUVOrigin + uvView.x * uUVRight + uvView.y * uUVUp;
 h3p.xyz = mix( h3p.xyz, h3uv, uMorph );
 vec4 mvPosition = viewMatrix * h3p;
 gl_Position = projectionMatrix * mvPosition;
 vUVv = uvView;
 vDens = texDensity;
+vStretch = texStretch;
 `;
 
 const NORMAL_FIX = /* glsl */ `
+vH3WN = inverseTransformDirection( transformedNormal, viewMatrix );
 transformedNormal = normalize( mix( transformedNormal, ( viewMatrix * vec4( uUVNormal, 0.0 ) ).xyz, uMorph ) );
 `;
 
@@ -110,6 +130,9 @@ uniform float uMorph;
 uniform int uMatView;
 varying vec2 vUVv;
 varying float vDens;
+varying float vStretch;
+varying vec3 vH3WN;
+varying vec3 vH3WP;
 
 vec3 h3hsv( vec3 c ) {
   vec3 p = abs( fract( c.xxx + vec3( 0.0, 2.0 / 3.0, 1.0 / 3.0 ) ) * 6.0 - 3.0 );
@@ -138,9 +161,11 @@ vec3 h3tex( vec2 uv, inout float alpha ) {
     vec2 c = floor( uv * uCheckerScale );
     float k = mod( c.x + c.y, 2.0 );
     vec3 col = mix( vec3( 0.12 ), vec3( 0.92 ), k );
-    // tint the first cell row/column so orientation is readable
+    // red marker in the 0,0 corner of each tile so orientation is readable
+    // (one cell at fine scales, never more than 1/8 of the tile)
     vec2 f = fract( uv );
-    if ( f.x < 1.0 / uCheckerScale && f.y < 1.0 / uCheckerScale ) col = mix( col, vec3( 0.95, 0.2, 0.2 ), 0.85 );
+    float mk = min( 1.0 / uCheckerScale, 0.125 );
+    if ( f.x < mk && f.y < mk ) col = mix( col, vec3( 0.95, 0.2, 0.2 ), 0.85 );
     return h3lin( col );
   }
   if ( uTexMode == 2 ) { // coordinate gradient
@@ -148,7 +173,7 @@ vec3 h3tex( vec2 uv, inout float alpha ) {
     vec3 col = vec3( f.x, f.y, 0.15 + 0.35 * mod( tile.x + tile.y, 2.0 ) );
     col = mix( col, vec3( 1.0 ), 0.35 * h3grid( uv, 10.0, 0.0 ) );
     col = mix( col, vec3( 0.0 ), 0.9 * h3grid( uv, 1.0, 1.0 ) );
-    vec4 lab = h3label( uv, vec2( 0.34, 0.13 ) );
+    vec4 lab = h3label( uv, vec2( 0.35, 0.14 ) );
     col = mix( col, lab.rgb, lab.a );
     return h3lin( col );
   }
@@ -168,6 +193,12 @@ vec3 h3tex( vec2 uv, inout float alpha ) {
   if ( uTexMode == 4 ) { // texel density heatmap
     float r = log2( max( vDens, 1e-8 ) / uDensRef );
     return h3lin( h3heat( r / 2.0 ) );
+  }
+  if ( uTexMode == 7 ) { // angular distortion: ratio of the UV map's singular values
+    float t = clamp( log2( max( vStretch, 1.0 ) ) / 1.5, 0.0, 1.0 ); // 1 = conformal, 2.8x = max
+    vec3 col = h3heat( t * 2.0 - 1.0 );
+    col = mix( col, vec3( 0.0 ), 0.5 * h3grid( uv, 1.0, 0.5 ) );
+    return h3lin( col );
   }
   if ( uTexMode == 5 ) { // user texture
     vec4 t = texture2D( uUserTex, uv );
@@ -197,6 +228,9 @@ export function ensureViewAttributes(geo: THREE.BufferGeometry) {
   if (!geo.getAttribute('uvView')) {
     geo.setAttribute('uvView', geo.getAttribute('uv') ?? new THREE.BufferAttribute(new Float32Array(n * 2), 2));
   }
+  if (!geo.getAttribute('texStretch')) {
+    geo.setAttribute('texStretch', new THREE.BufferAttribute(new Float32Array(n).fill(1), 1));
+  }
   if (!geo.getAttribute('texDensity')) {
     geo.setAttribute('texDensity', new THREE.BufferAttribute(new Float32Array(n).fill(1), 1));
   }
@@ -215,6 +249,7 @@ export function patchMaterial(mat: THREE.Material, opts: { mode?: 'surface' | 'w
     Object.assign(shader.uniforms, U);
     let v = shader.vertexShader;
     v = VERT_HEAD + v;
+    v = v.replace('void main() {', 'void main() {\n vH3WN = vec3( 0.0 );');
     v = v.replace('#include <project_vertex>', PROJECT);
     if (v.includes('#include <defaultnormal_vertex>')) {
       v = v.replace('#include <defaultnormal_vertex>', '#include <defaultnormal_vertex>\n' + NORMAL_FIX);
@@ -245,20 +280,22 @@ export function patchMaterial(mat: THREE.Material, opts: { mode?: 'surface' | 'w
 
 /** 10x10 atlas with UDIM numbers 1001..1100, white text with dark outline. */
 export function makeLabelAtlas(): THREE.Texture {
-  const S = 1280, cell = S / 10;
+  // cells are 2.5:1, the same aspect as the label boxes in UV space, so digits keep their shape
+  const CW = 250, CH = 100, W = CW * 10, H = CH * 10;
   const c = document.createElement('canvas');
-  c.width = c.height = S;
+  c.width = W;
+  c.height = H;
   const g = c.getContext('2d')!;
   g.textAlign = 'center';
   g.textBaseline = 'middle';
-  g.font = `bold ${cell * 0.36}px Consolas, monospace`;
+  g.font = `bold ${CH * 0.74}px Consolas, monospace`;
   g.lineJoin = 'round';
   for (let y = 0; y < 10; y++) {
     for (let x = 0; x < 10; x++) {
       const label = String(1001 + x + y * 10);
-      const cx = (x + 0.5) * cell;
-      const cy = S - (y + 0.5) * cell; // canvas y is flipped vs. UV v
-      g.lineWidth = cell * 0.06;
+      const cx = (x + 0.5) * CW;
+      const cy = H - (y + 0.5) * CH + CH * 0.04; // canvas y is flipped vs. UV v
+      g.lineWidth = CH * 0.12;
       g.strokeStyle = 'rgba(0,0,0,0.85)';
       g.strokeText(label, cx, cy);
       g.fillStyle = '#fff';

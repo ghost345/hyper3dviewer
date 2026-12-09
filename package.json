@@ -17,7 +17,8 @@
     "assimpjs": "^0.0.10",
     "occt-import-js": "^0.0.23",
     "rhino3dm": "^8.35.0",
-    "three": "^0.187.0"
+    "three": "^0.187.0",
+    "three-mesh-bvh": "^0.10.0"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.13.0",

@@ -78,6 +78,28 @@ function forEachTri(g: THREE.BufferGeometry, fn: (a: number, b: number, c: numbe
 }
 
 /**
+ * Angular distortion of one triangle: ratio of the singular values of the
+ * 3D -> UV Jacobian (1 = shape preserved, 2 = squashed 2x in one direction).
+ * Uses the vertices in pa/pb/pc (world space) and the UV edge deltas.
+ */
+function triStretch(wa: number, du1: number, dv1: number, du2: number, dv2: number): number {
+  // local 2D frame on the 3D triangle
+  const e1 = ab.subVectors(pb, pa), e2 = ac.subVectors(pc, pa);
+  const l1 = e1.length();
+  if (l1 <= 0 || wa <= 0) return 1;
+  const x2 = e1.dot(e2) / l1, y2 = (2 * wa) / l1; // p1 = (l1, 0), p2 = (x2, y2)
+  // J = [d1 d2] * inv([p1 p2]);  inv = 1/(l1*y2) * [[y2, -x2], [0, l1]]
+  const k = 1 / (l1 * y2);
+  const a = du1 * y2 * k, b = (-du1 * x2 + du2 * l1) * k;
+  const c = dv1 * y2 * k, d = (-dv1 * x2 + dv2 * l1) * k;
+  const s = a * a + b * b + c * c + d * d, det = Math.abs(a * d - b * c);
+  if (det <= 1e-30) return 8;
+  const disc = Math.sqrt(Math.max(0, s * s - 4 * det * det));
+  const s1 = Math.sqrt((s + disc) / 2), s2 = Math.sqrt(Math.max((s - disc) / 2, 1e-30));
+  return Math.min(s1 / s2, 8);
+}
+
+/**
  * Computes texel density data for every mesh using the current uvView channel.
  * Writes per-vertex `texDensity` (area-weighted ratio) for the heatmap and
  * returns per-mesh statistics plus the area-weighted median ratio.
@@ -95,6 +117,7 @@ export function computeUVStats(meshes: THREE.Mesh[]): { meshes: MeshUVStats[]; m
     const mw = m.matrixWorld;
     const dens = new Float32Array(pos.count);
     const wsum = new Float32Array(pos.count);
+    const str = new Float32Array(pos.count);
     const s: MeshUVStats = { name: m.name || '(mesh)', worldArea: 0, uvArea: 0, ratio: 0, tris: 0, outside: false, tiles: new Set() };
     forEachTri(g, (a, b, c) => {
       pa.fromBufferAttribute(pos, a).applyMatrix4(mw);
@@ -112,11 +135,16 @@ export function computeUVStats(meshes: THREE.Mesh[]): { meshes: MeshUVStats[]; m
       if (wa > 0 && ua > 0) {
         const r = Math.sqrt(ua / wa);
         samples.push({ r, w: wa });
-        for (const i of [a, b, c]) { dens[i] += r * wa; wsum[i] += wa; }
+        const st = triStretch(wa, u1 - u0, v1 - v0, u2 - u0, v2 - v0);
+        for (const i of [a, b, c]) { dens[i] += r * wa; wsum[i] += wa; str[i] += st * wa; }
       }
     });
-    for (let i = 0; i < dens.length; i++) dens[i] = wsum[i] > 0 ? dens[i] / wsum[i] : 0;
+    for (let i = 0; i < dens.length; i++) {
+      dens[i] = wsum[i] > 0 ? dens[i] / wsum[i] : 0;
+      str[i] = wsum[i] > 0 ? str[i] / wsum[i] : 1;
+    }
     g.setAttribute('texDensity', new THREE.BufferAttribute(dens, 1));
+    g.setAttribute('texStretch', new THREE.BufferAttribute(str, 1));
     s.ratio = s.worldArea > 0 ? Math.sqrt(s.uvArea / s.worldArea) : 0;
     all.push(s);
     total.worldArea += s.worldArea;

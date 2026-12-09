@@ -134,6 +134,7 @@ h3 { margin: 0 0 6px; font-size: 11px; text-transform: uppercase; letter-spacing
 #nav { position: absolute; top: 46px; right: 268px; width: 128px; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; pointer-events: none; }
 #app.full #nav { right: 8px; }
 #nav.hidden { display: none; }
+#nav-gizmo.hidden { visibility: hidden; }
 #nav-gizmo { width: 128px; height: 128px; border-radius: 50%; pointer-events: auto; cursor: grab; }
 #nav-gizmo:hover { background: rgba(255,255,255,0.05); }
 .navbtn { pointer-events: auto; width: 32px; height: 32px; border-radius: 50%; padding: 0; margin-right: 48px;

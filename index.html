@@ -25,8 +25,7 @@
       </div>
       <div class="seg" id="seg-view" title="View">
         <button data-view="model" class="on" title="Model (M)">Model</button>
-        <button data-view="uv" title="Animated UV layout (U)">UV</button>
-        <button data-view="plane" title="Texture on a plane (P)">Plane</button>
+        <button data-view="uv" title="UV layout over the texture (U)">UV</button>
       </div>
     </div>
 
@@ -59,6 +58,7 @@
           <button data-tex="4" title="5">Density</button>
           <button data-tex="5" title="6">Custom</button>
           <button data-tex="6" title="7">Clay</button>
+          <button data-tex="7" title="8 · UV angle/shape distortion: blue = none, red = 2.8x stretch">Distortion</button>
         </div>
         <label class="row" id="row-checker">Checker scale <input type="range" id="checker-scale" min="1" max="64" step="1" value="8"><span id="checker-scale-v">8</span></label>
         <div class="row" id="row-channels">
@@ -85,6 +85,7 @@
             <option value="8">UV</option>
           </select>
         </label>
+        <label class="row" title="Nearest-neighbour sampling: shows individual texels (N)"><input type="checkbox" id="chk-nearest"> Pixelated (no filtering) (N)</label>
         <button id="btn-tex" class="wide">Load texture…</button>
         <div id="tex-info" class="muted"></div>
       </section>
@@ -94,6 +95,7 @@
         <label class="row">UV set <select id="uv-channel"></select></label>
         <label class="row"><input type="checkbox" id="chk-wire"> Wireframe on model (W)</label>
         <label class="row"><input type="checkbox" id="chk-wire-uv" checked> Wireframe in UV view</label>
+        <label class="row" title="Hide to see the texture under the layout (V)"><input type="checkbox" id="chk-uv-faces" checked> Faces in UV view (V)</label>
       </section>
 
       <section>
@@ -136,6 +138,13 @@
             <option value="hdri">HDRI</option>
             <option value="dark" selected>dark</option>
             <option value="grey">grey</option>
+          </select>
+        </label>
+        <label class="row" title="O cycles the modes. Ray-traced AO refines while the view is still.">Ambient occlusion
+          <select id="ao-mode">
+            <option value="off">off</option>
+            <option value="ssao">screen-space (fast)</option>
+            <option value="rt">ray-traced (progressive)</option>
           </select>
         </label>
         <label class="row">Exposure <input type="range" id="exposure" min="-3" max="3" step="0.05" value="0"></label>
