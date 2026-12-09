@@ -1,61 +1,61 @@
 # Hyper3DViewer
 
-Быстрый просмотрщик 3D-моделей и текстур для Windows (Tauri 2 + Three.js).
+A fast 3D model and texture viewer for Windows (Tauri 2 + Three.js).
 
-## Возможности
+## Features
 
-- **Форматы:** glTF/GLB, FBX, OBJ+MTL, STL, PLY, DAE, 3DS, USD/USDA/USDC/USDZ, 3MF, VRML, VTK/VTP, PCD, XYZ, DRC, 3DM, LWO, AMF, OFF, BVH, G-code, KMZ, MD2, VOX;
-  STEP/IGES/BREP (OCCT, WASM); Gaussian splats (.ply/.splat/.spz/.ksplat, Spark); остальное (.x, .ase, .ms3d, .b3d, .dxf, .blend старые…) через Assimp (WASM).
-  Тяжёлые модули грузятся только когда нужны, поэтому окно открывается мгновенно.
-- **Текстуры:** на модели и в режиме UV (текстура под развёрткой; без модели — просто картинка с панорамированием/зумом и шахматкой для альфы), каналы RGB/R/G/B/A, режим без фильтрации (пиксели).
-- **Distortion:** карта искажения развёртки (синий — без искажений, красный — растяжение 2.8×).
-- **Ambient occlusion:** экранный (GTAO) или трассировка лучей по BVH с накоплением, пока камера неподвижна.
-  PNG, JPG, WEBP, AVIF, BMP, TGA, TIFF, HDR, EXR, DDS, KTX2.
-- **UV:** выбор UV-канала, анимированный переход модель ↔ развёртка (как в ZBrush), сетка UDIM-тайлов.
-- **Диагностика UV:** чекер, градиент координат (U→R, V→G), цвет на каждый UDIM с номером тайла, тепловая карта тексельной плотности.
-- **UV scale:** px/м для выбранного разрешения, «1 тайл = N м», по объектам, замер под курсором.
-- **Окружение:** процедурная студия + 5 HDRI 1K (Poly Haven, CC0), фон, экспозиция, поворот.
-- **Анимация:** клипы, таймлайн, скорость.
-- **Инспекция:** wireframe поверх шейдинга, нормали и тангенты, UV-швы и открытые края, перекрытия и перевёрнутые UV-треугольники со статистикой (работает и в режиме UV, швы следуют за анимацией).
-- **Каналы материала:** base color, roughness, metallic, normal, AO, emissive, alpha, UV; список отсутствующих текстур, карты материала выбранного объекта.
-- **Дерево сцены:** видимость, изоляция, выбор с подсветкой, морфы со слайдерами, скелет.
-- **Вкладки и недавние файлы:** до 8 моделей открыто одновременно, камера/режим/канал запоминаются для каждого файла.
+- **Model formats:** glTF/GLB, FBX, OBJ+MTL, STL, PLY, DAE, 3DS, USD/USDA/USDC/USDZ, 3MF, VRML, VTK/VTP, PCD, XYZ, DRC, 3DM, LWO, AMF, OFF, BVH, G-code, KMZ, MD2, VOX;
+  STEP/IGES/BREP (OCCT, WASM); Gaussian splats (.ply/.splat/.spz/.ksplat, Spark); everything else (.x, .ase, .ms3d, .b3d, .dxf, older .blend…) through Assimp (WASM).
+  Heavy modules load only when needed, so the window opens instantly.
+- **Image formats:** PNG, JPG, WEBP, AVIF, BMP, TGA, TIFF, HDR, EXR, DDS, KTX2.
+- **Textures:** on the model and in the UV view (texture under the layout; without a model, just the image with pan/zoom and a checkerboard for alpha), RGB/R/G/B/A channels, pixelated (unfiltered) mode.
+- **UVs:** UV set selection, animated model ↔ layout morph (ZBrush style), UDIM tile grid.
+- **UV diagnostics:** checker, coordinate gradient (U→R, V→G), per-UDIM colors with tile numbers, texel density heatmap, distortion map (blue = none, red = 2.8× stretch).
+- **UV scale:** px/m for the chosen resolution, "1 tile = N m", per object, measure under the cursor (in the model and UV views).
+- **Lighting:** procedural studios, neutral HDRIs (Poly Haven, CC0), your own .hdr/.exr, neutral white balance, background, exposure, rotation.
+- **Ambient occlusion:** screen-space (GTAO) or ray-traced against a BVH, refined progressively while the camera is still.
+- **Animation:** clips, timeline, speed.
+- **Inspection:** wireframe over shading, normals and tangents, UV seams and open borders, overlapping and flipped UV triangles with statistics (also in the UV view; seams follow the animation).
+- **Material channels:** base color, roughness, metallic, normal (world and tangent map), AO, emissive, alpha, UV; missing texture list.
+- **Scene tree:** visibility, isolate, selection highlight, morph sliders, skeleton.
+- **Tabs and recent files:** up to 8 models open at once; camera, view and channel are remembered per file.
 
-Интерфейс на английском. Навигация как в Blender: MMB вращение, Shift+MMB панорама, колесо зум, гизмо осей и кнопки pan/zoom в углу вьюпорта.
-Картинка, брошенная на открытую модель, спрашивает слот материала (base color, normal, roughness, metallic, AO, emissive, opacity, bump) для выбранного объекта или всех материалов.
+Blender-style navigation: MMB orbit, Shift+MMB pan, wheel zoom, axis gizmo and pan/zoom buttons in the viewport corner.
+An image dropped onto an open model asks for the material slot (base color, normal, roughness, metallic, AO, emissive, opacity, bump) for the selected object or all materials.
 
-## Горячие клавиши
+## Hotkeys
 
-| Клавиша | Действие |
+| Key | Action |
 |---|---|
-| U | Модель ↔ развёртка |
-| V | Грани в режиме UV вкл/выкл |
-| N | Без фильтрации текстур |
-| O | AO: выкл → экранный → трассировка |
-| M | Модель |
-| 1–8 | Материал / Чекер / Градиент UV / UDIM / Плотность / Своя / Глина / Distortion |
-| W | Сетка на модели |
-| Shift+Z | Прозрачный wireframe-вид |
-| Numpad 1 / 3 / 7 (+Ctrl) | Вид спереди / справа / сверху (с противоположной стороны) |
-| Numpad . | Показать выбранное |
-| G | Сетка пола |
-| F / Home | Показать всё |
-| H | Скрыть панели |
-| I / Shift+I | Изолировать выбранное / показать всё |
-| Ctrl+Tab / Ctrl+W | Следующая вкладка / закрыть вкладку |
-| Пробел | Пауза анимации |
-| ← / → | Предыдущий / следующий файл в папке |
-| Ctrl+O | Открыть |
+| U | Model ↔ UV layout |
+| M | Model view |
+| V | Faces in the UV view on/off |
+| N | Pixelated textures (no filtering) |
+| O | AO: off → screen-space → ray-traced |
+| 1–8 | Material / Checker / UV gradient / UDIM / Density / Custom / Clay / Distortion |
+| W | Wireframe on the model |
+| Shift+Z | See-through wireframe display |
+| Numpad 1 / 3 / 7 (+Ctrl) | Front / right / top view (opposite side) |
+| Numpad . | Frame selection |
+| G | Floor grid |
+| F / Home | Frame all |
+| H | Hide panels |
+| I / Shift+I | Isolate selection / show all |
+| Esc | Deselect |
+| Ctrl+Tab / Ctrl+W | Next tab / close tab |
+| Space | Play / pause animation |
+| ← / → | Previous / next file in the folder |
+| Ctrl+O | Open |
 
-## Разработка
+## Development
 
 ```bash
 npm install
-npm run dev            # в браузере: http://localhost:1420
-npx tauri dev          # десктоп (нужен Rust)
-npx tauri build        # установщик в src-tauri/target/release/bundle
+npm run dev            # browser: http://localhost:1420
+npx tauri dev          # desktop (requires Rust)
+npx tauri build        # installer in src-tauri/target/release/bundle
 ```
 
-Сборка Windows (.exe, NSIS и MSI) идёт в GitHub Actions на каждый push в `main`; артефакт `Hyper3DViewer-windows` во вкладке Actions. Тег `v*` публикует релиз.
+The Windows build (.exe, NSIS and MSI) runs in GitHub Actions on every push to `main`; the artifact `Hyper3DViewer-windows` is on the Actions tab. A `v*` tag publishes a release.
 
-HDRI: Poly Haven (CC0). Сторонние библиотеки: three.js (MIT), Spark (MIT), occt-import-js (LGPL-2.1), assimpjs (BSD-3), rhino3dm (MIT).
+HDRIs: Poly Haven (CC0). Third-party libraries: three.js (MIT), three-mesh-bvh (MIT), Spark (MIT), occt-import-js (LGPL-2.1), assimpjs (BSD-3), rhino3dm (MIT).
