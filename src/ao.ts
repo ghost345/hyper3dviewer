@@ -161,7 +161,8 @@ class RTAOPass extends Pass {
   setPower(p: number) { this.blend.uniforms.power.value = p; }
 
   /** Crossfade weight of the traced result (GTAO is shown for the rest). */
-  get amount() { return THREE.MathUtils.clamp((this.frames - 6) / 20, 0, 1); }
+  // hard switch (no crossfade: two AO terms multiplied together look too dark)
+  get amount() { return this.frames >= 12 ? 1 : 0; }
   get converged() { return this.frames >= RT_FRAMES; }
 
   private rebuild() {
@@ -179,6 +180,7 @@ class RTAOPass extends Pass {
     // the generator also collects child meshes: drop wireframe and inspection overlays,
     // they duplicate the surface and would double the work for every ray
     gen.meshes = gen.meshes.filter((m: THREE.Mesh) => !m.userData.h3helper && !(m.material as any)?.wireframe);
+    (gen as any)._intermediateGeometry = gen.meshes.map(() => new THREE.BufferGeometry());
     gen.attributes = ['position'];
     gen.useGroups = false;
     this.bvhGeo = gen.generate();
@@ -337,8 +339,9 @@ export class AOPipeline {
     this.gtao = moving ? this.gtaoHalf : this.gtaoFull;
     (this.rt as any).gtao = this.gtao;
     this.rt.enabled = rt;
-    // GTAO stays on for its G-buffer; it fades out as the traced AO fades in
-    this.gtao.blendIntensity = rt ? 1 - this.rt.amount : 1;
+    // once the traced AO is shown (from this frame on), screen-space AO is switched off completely
+    if (rt && this.rt.frames + 1 >= 12) { this.gtaoHalf.enabled = false; this.gtaoFull.enabled = false; }
+    this.gtao.blendIntensity = 1;
     this.composer.render();
   }
 

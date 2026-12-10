@@ -76,7 +76,8 @@
             <button data-ch="a">A</button>
           </div>
         </div>
-        <label class="row">Material channel
+        <div id="tex-hint" class="muted"></div>
+        <label class="row" id="row-matview">Material channel
           <select id="mat-view">
             <option value="0">shaded</option>
             <option value="1">Base color</option>
@@ -90,7 +91,7 @@
             <option value="8">UV</option>
           </select>
         </label>
-        <label class="row" title="Nearest-neighbour sampling: shows individual texels (N)"><input type="checkbox" id="chk-nearest"> Pixelated (no filtering) (N)</label>
+        <label class="row" id="row-nearest" title="Nearest-neighbour sampling: shows individual texels (N)"><input type="checkbox" id="chk-nearest"> Pixelated (no filtering) (N)</label>
         <button id="btn-tex" class="wide">Load texture…</button>
         <div id="tex-info" class="muted"></div>
       </section>

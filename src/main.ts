@@ -586,6 +586,25 @@ viewer.onChange = () => {
   $('nav').classList.toggle('hidden', !viewer.showGizmo);
   $('nav-gizmo').classList.toggle('hidden', viewer.view === 'uv');
   segOn('seg-tex', 'tex', String(viewer.texMode));
+  segOn('seg-ao', 'ao', viewer.aoMode);
+  // Texture on model: show only the settings of the current mode
+  const tm = viewer.texMode;
+  const showRow = (id: string, on: boolean) => { $(id).hidden = !on; };
+  showRow('row-matview', tm === TexMode.Material);
+  showRow('row-nearest', tm === TexMode.Material || tm === TexMode.User);
+  showRow('row-checker', tm === TexMode.Checker || tm === TexMode.Udim);
+  showRow('row-channels', tm === TexMode.User);
+  showRow('btn-tex', tm === TexMode.User);
+  showRow('tex-info', tm === TexMode.User);
+  const hints: Record<number, string> = {
+    [TexMode.Gradient]: 'U → red, V → green, tile number in the middle of each tile.',
+    [TexMode.Density]: 'Texel density vs. the median: blue = lower, red = higher.',
+    [TexMode.Clay]: 'Plain clay material to judge the shape.',
+    [TexMode.Distortion]: 'Angle/shape distortion of the UVs: blue = none, red = 2.8× stretch or more.',
+    [TexMode.Udim]: 'One color per UDIM tile, tile number in the middle.',
+  };
+  $('tex-hint').textContent = hints[tm] ?? '';
+  showRow('tex-hint', !!hints[tm]);
   $('anim').hidden = !viewer.loaded?.clips.length;
   animPlay.textContent = viewer.playing ? '❚❚' : '▶';
   if (viewer.loaded !== lastLoaded) {

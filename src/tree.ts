@@ -99,6 +99,7 @@ export class SceneTree {
     }
     this.selected = o;
     this.viewer.select(o);
+    if ((o as THREE.Camera | null)?.isCamera) this.viewer.lookThrough(o as THREE.Camera);
     for (const [obj, row] of this.rows) row.classList.toggle('sel', obj === o);
     if (o && reveal) this.rows.get(o)?.scrollIntoView({ block: 'nearest' });
     this.renderDetails();
@@ -139,9 +140,13 @@ export class SceneTree {
         const maps = MAP_NAMES.filter(([k]) => (mat as any)[k]).map(([k, n]) => {
           const t = (mat as any)[k] as THREE.Texture;
           const ok = !!t.image;
-          return `<span class="chip${ok ? '' : ' bad'}" title="${esc(t.name || k)}${ok ? '' : ' (not loaded)'}">${n}</span>`;
+          return `<span class="chip${ok ? '' : ' bad'}" title="${esc(t.name || k)}${ok ? '' : ' (not loaded)'}">${n}` +
+            `<button class="chip-x" data-slot="${k}" title="Remove this texture">×</button></span>`;
         });
-        add(`<div class="mat">◆ ${esc(mat.name || mat.type)}<br>${maps.join(' ') || '<span class="muted">no textures</span>'}</div>`);
+        const div = add(`<div class="mat">◆ ${esc(mat.name || mat.type)}<br>${maps.join(' ') || '<span class="muted">no textures</span>'}</div>`);
+        div.querySelectorAll<HTMLButtonElement>('.chip-x').forEach((b) => {
+          b.onclick = () => { this.viewer.removeMap(mat, b.dataset.slot!); this.renderDetails(); };
+        });
       }
       if (m.morphTargetInfluences?.length && m.morphTargetDictionary) {
         add('<b>Morph targets</b>');
@@ -159,6 +164,10 @@ export class SceneTree {
         const b = sm.skeleton.bones;
         add(`<b>Skeleton</b><div class="stats">Bones ${b.length} · root ${esc(b[0]?.name || '-')}</div>`);
       }
+    } else if ((o as THREE.Camera).isCamera) {
+      const c = o as THREE.PerspectiveCamera;
+      add(`<div class="stats">${c.isPerspectiveCamera ? `FOV ${c.fov.toFixed(1)}° (vertical)` : 'Orthographic'}\n` +
+        `Click the row to look through it; orbit, pan or zoom returns to the viewport lens.</div>`);
     } else {
       add(`<div class="stats">Total tris ${fmtInt(tris(o))} · Children ${o.children.length}</div>`);
     }

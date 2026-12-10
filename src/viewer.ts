@@ -104,6 +104,7 @@ export class Viewer {
     this.controls.dampingFactor = 0.15;
     this.controls.zoomToCursor = true;
     this.controls.addEventListener('change', () => (this.dirty = true));
+    this.controls.addEventListener('start', () => this.dropCamOverride());
     // Blender-style mouse: MMB orbit, Shift+MMB pan (OrbitControls pans on rotate+Shift), wheel zoom
     this.controls.mouseButtons.MIDDLE = THREE.MOUSE.ROTATE;
     this.viewHelper = new ViewHelper(this.camera, canvas);
@@ -577,7 +578,60 @@ export class Viewer {
     }
   }
 
+  /** Removes a texture from a material slot. */
+  removeMap(mat: THREE.Material, slot: string) {
+    const m = mat as any;
+    if (!m[slot]) return;
+    m[slot] = null;
+    mat.needsUpdate = true;
+    this.updateBackdrop();
+    this.dirty = true;
+    this.onChange();
+  }
+
+  // ---------------------------------------------------------------- scene cameras
+  /** Default lens of the viewport; a scene camera's lens is used only until the user navigates. */
+  private readonly defaultFov = 40;
+  private camOverride = false;
+
+  /** Puts the viewport camera where a camera from the file is, with its field of view. */
+  lookThrough(c: THREE.Camera) {
+    if (this.view === 'uv') this.setView('model', true);
+    c.updateWorldMatrix(true, false);
+    const pos = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3();
+    c.matrixWorld.decompose(pos, q, sc);
+    const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(q);
+    const sphere = this.bounds().getBoundingSphere(new THREE.Sphere());
+    // orbit pivot: the point on the view axis closest to the model center
+    const dist = Math.max(fwd.dot(sphere.center.clone().sub(pos)), sphere.radius * 0.1, 1e-4);
+    this.camera.position.copy(pos);
+    this.camera.quaternion.copy(q);
+    this.camera.up.set(0, 1, 0);
+    this.controls.target.copy(pos).addScaledVector(fwd, dist);
+    const pc = c as THREE.PerspectiveCamera;
+    if (pc.isPerspectiveCamera) {
+      const f = THREE.MathUtils.degToRad(pc.fov);
+      this.camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(f / 2) / (pc.zoom || 1)));
+    }
+    const far = pos.distanceTo(sphere.center) + sphere.radius * 2;
+    this.camera.near = Math.max(far / 2000, 1e-5);
+    this.camera.far = far * 10;
+    this.camera.updateProjectionMatrix();
+    this.camOverride = true;
+    this.dirty = true;
+  }
+
+  /** Any navigation returns the viewport to its own lens. */
+  private dropCamOverride() {
+    if (!this.camOverride) return;
+    this.camOverride = false;
+    this.camera.fov = this.defaultFov;
+    this.camera.updateProjectionMatrix();
+    this.dirty = true;
+  }
+
   frameObject(o: THREE.Object3D) {
+    this.dropCamOverride();
     const b = new THREE.Box3().setFromObject(o, true);
     if (b.isEmpty()) return;
     const sphere = b.getBoundingSphere(new THREE.Sphere());
@@ -643,6 +697,7 @@ export class Viewer {
 
   /** Blender numpad views: look along -dir at the orbit target. */
   viewAxis(dir: THREE.Vector3) {
+    this.dropCamOverride();
     if (this.view === 'uv') return;
     const d = this.camera.position.distanceTo(this.controls.target);
     const v = dir.clone().normalize();
@@ -663,6 +718,7 @@ export class Viewer {
 
   orbitBy(dx: number, dy: number) {
     if (this.view === 'uv') return;
+    this.dropCamOverride();
     const h = this.renderer.domElement.clientHeight || 1;
     this.controls.rotateLeft((2 * Math.PI * dx) / h);
     this.controls.rotateUp((2 * Math.PI * dy) / h);
@@ -670,19 +726,24 @@ export class Viewer {
   }
 
   panBy(dx: number, dy: number) {
+    this.dropCamOverride();
     this.controls.pan(dx, dy);
     this.controls.update();
   }
 
   zoomBy(dy: number) {
+    this.dropCamOverride();
     const k = Math.pow(1.01, Math.abs(dy));
     // drag up = zoom in (Blender); OrbitControls.dollyOut() moves the camera closer
     if (dy < 0) this.controls.dollyOut(k); else this.controls.dollyIn(k);
     this.controls.update();
   }
 
+  /** Material channel view; it applies only in Material texture mode. */
+  matView = 0;
   setMatView(v: number) {
-    U.uMatView.value = v;
+    this.matView = v;
+    U.uMatView.value = this.texMode === TexMode.Material ? v : 0;
     this.updateBackdrop();
     this.dirty = true;
     this.onChange();
@@ -698,6 +759,7 @@ export class Viewer {
 
   frame(dir?: THREE.Vector3) {
     if (this.view === 'uv') return this.frameUV();
+    this.dropCamOverride();
     const b = this.bounds();
     const sphere = b.getBoundingSphere(new THREE.Sphere());
     const r = Math.max(sphere.radius, 1e-4);
@@ -859,7 +921,7 @@ export class Viewer {
     const tm = this.texMode;
     if (tm === TexMode.User) return this.userTex;
     if (tm !== TexMode.Material) return null;
-    const slot = ({ 2: 'roughnessMap', 3: 'metalnessMap', 4: 'normalMap', 9: 'normalMap', 5: 'aoMap', 6: 'emissiveMap', 7: 'alphaMap' } as Record<number, string>)[U.uMatView.value] ?? 'map';
+    const slot = ({ 2: 'roughnessMap', 3: 'metalnessMap', 4: 'normalMap', 9: 'normalMap', 5: 'aoMap', 6: 'emissiveMap', 7: 'alphaMap' } as Record<number, string>)[this.matView] ?? 'map';
     const pool = this.selected.size ? [...this.selected, ...this.meshes] : this.meshes;
     for (const m of pool) {
       for (const mat of Array.isArray(m.material) ? m.material : [m.material]) {
@@ -906,6 +968,7 @@ export class Viewer {
   setTexMode(m: number) {
     this.texMode = m;
     U.uTexMode.value = m;
+    U.uMatView.value = m === TexMode.Material ? this.matView : 0;
     this.updateBackdrop();
     this.dirty = true;
     this.onChange();
