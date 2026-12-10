@@ -30,7 +30,7 @@ interface DocRT {
 
 export type ViewMode = 'model' | 'uv';
 
-const MAP_SLOTS = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap', 'alphaMap', 'bumpMap',
+export const MAP_SLOTS = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap', 'alphaMap', 'bumpMap',
   'displacementMap', 'specularMap', 'clearcoatMap', 'clearcoatNormalMap', 'transmissionMap', 'sheenColorMap', 'lightMap'];
 
 export const HDRIS = [
@@ -115,13 +115,13 @@ export class Viewer {
     this.viewHelper.location = { top: 46, right: 8, bottom: 0, left: null };
     this.viewHelper.setLabels('X', 'Y', 'Z');
     this.scene.add(this.content);
-    this.scene.background = new THREE.Color(0x1b1c20);
+    this.scene.background = new THREE.Color(0x1b1b1b);
 
     U.uLabels.value = makeLabelAtlas();
 
     this.wireMat = new THREE.MeshBasicMaterial({ wireframe: true, color: 0x0b0b0b, transparent: true, depthWrite: false, toneMapped: false });
     patchMaterial(this.wireMat, { mode: 'wire' });
-    this.selWireMat = new THREE.MeshBasicMaterial({ wireframe: true, color: 0x7df9ff, transparent: true, depthWrite: false, toneMapped: false });
+    this.selWireMat = new THREE.MeshBasicMaterial({ wireframe: true, color: 0x35d0ff, transparent: true, depthWrite: false, toneMapped: false });
     patchMaterial(this.selWireMat, { mode: 'wire' });
 
     this.udimLines = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false }));
@@ -174,6 +174,12 @@ export class Viewer {
     const c = this.renderer.domElement;
     const w = c.clientWidth, h = c.clientHeight;
     if (!w || !h) return;
+    // UI scale (WebView zoom) changes devicePixelRatio: keep the canvas sharp
+    const pr = Math.min(window.devicePixelRatio, 2);
+    if (pr !== this.renderer.getPixelRatio()) {
+      this.renderer.setPixelRatio(pr);
+      this.renderer.transmissionResolutionScale = Math.max(1, 2 / pr);
+    }
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
@@ -201,6 +207,21 @@ export class Viewer {
     this.aoStrength = k;
     this.ao?.setStrength(k);
     this.dirty = true;
+  }
+
+  /** RTAO refinement 0..1, -1 while waiting or not in RTAO mode. */
+  get aoProgress(): number { return this.ao && this.aoMode === 'rt' ? this.ao.rtProgress : -1; }
+  get aoFailed(): boolean { return !!this.ao?.rtFailed; }
+  /** AO is drawn only in the shaded model view. */
+  get aoApplies(): boolean { return U.uMorph.value === 0 && !this.wireDisplay; }
+
+  /** Empties the viewport (no model shown); open models stay in memory. */
+  clear() {
+    if (this.view === 'uv' && this.loaded) this.setView('model', true);
+    this.detach();
+    this.updateBackdrop();
+    this.dirty = true;
+    this.onChange();
   }
 
   /** Short status line for the UI ('' when nothing to show). */
@@ -398,6 +419,12 @@ export class Viewer {
     this.helpers = [];
   }
 
+  /** UV inspection results of the current UV set, per mesh (empty until seams or issues were shown once). */
+  get inspections(): { mesh: THREE.Mesh; stats: UVIssueStats }[] {
+    const list = this.cur?.insp.get(this.uvChannel);
+    return list ? list.map((ins, i) => ({ mesh: this.meshes[i], stats: ins.stats })) : [];
+  }
+
   /** Rebuilds seam/issue overlays and normal/tangent/skeleton helpers for the current model. */
   refreshInspection() {
     this.clearHelpers();
@@ -427,7 +454,7 @@ export class Viewer {
       const n = m.geometry.getAttribute('position').count;
       if (n > budget) continue;
       if (this.inspect.normals && m.geometry.getAttribute('normal')) {
-        const h = new PosedVectorsHelper(m, len, 'normal', 0x31d17a);
+        const h = new PosedVectorsHelper(m, len, 'normal', 0x5cd16a);
         h.userData.h3modelOnly = true;
         h.userData.h3dispose = true;
         h.userData.h3helper = true;
@@ -441,7 +468,7 @@ export class Viewer {
           try { g.computeTangents(); } catch { /* degenerate UVs */ }
         }
         if (g.getAttribute('tangent')) {
-          const h = new PosedVectorsHelper(m, len, 'tangent', 0xff5a3d);
+          const h = new PosedVectorsHelper(m, len, 'tangent', 0xff9a3d);
           h.userData.h3modelOnly = true;
           h.userData.h3dispose = true;
           h.userData.h3helper = true;
@@ -663,7 +690,7 @@ export class Viewer {
   }
 
   clearUserTexture() {
-    this.userTex?.dispose();
+    if (this.userTex && !this.userTex.userData.h3borrowed) this.userTex.dispose();
     this.userTex = null;
     U.uUserTex.value = null;
     if (this.texMode === TexMode.User) this.setTexMode(TexMode.Material);
@@ -762,10 +789,10 @@ export class Viewer {
    * Puts a texture into a material slot of the selected meshes (all meshes if nothing is selected).
    * Texture orientation must already match the model's UV convention.
    */
-  assignMap(tex: THREE.Texture, slot: MapSlot): number {
+  assignMap(tex: THREE.Texture, slot: MapSlot, only?: THREE.Material[]): number {
     const targets = this.selected.size ? [...this.selected] : this.meshes;
-    const mats = new Set<THREE.Material>();
-    for (const m of targets) for (const mat of Array.isArray(m.material) ? m.material : [m.material]) mats.add(mat);
+    const mats = new Set<THREE.Material>(only ?? []);
+    if (!only) for (const m of targets) for (const mat of Array.isArray(m.material) ? m.material : [m.material]) mats.add(mat);
     let n = 0;
     for (const mat of mats) {
       const sm = mat as THREE.MeshStandardMaterial;
@@ -877,7 +904,7 @@ export class Viewer {
     if (this.grid) { this.scene.remove(this.grid); this.grid.geometry.dispose(); }
     const step = Math.pow(10, Math.floor(Math.log10(r * 2)));
     const size = step * 10;
-    this.grid = new THREE.GridHelper(size, 20, 0x555a66, 0x2f333a);
+    this.grid = new THREE.GridHelper(size, 20, 0x4a4a4a, 0x2c2c2c);
     this.grid.position.y = y;
     (this.grid.material as THREE.Material).transparent = true;
     (this.grid.material as THREE.Material).opacity = 0.6;
@@ -1071,8 +1098,10 @@ export class Viewer {
     this.onChange();
   }
 
-  setUserTexture(t: THREE.Texture) {
-    this.userTex?.dispose();
+  /** Texture of the Custom mode. `borrowed` textures belong to an image tab and are not disposed here. */
+  setUserTexture(t: THREE.Texture, borrowed = false) {
+    if (this.userTex && !this.userTex.userData.h3borrowed && this.userTex !== t) this.userTex.dispose();
+    t.userData.h3borrowed = borrowed;
     this.userTex = t;
     U.uUserTex.value = t;
     this.applyFilter();
@@ -1086,7 +1115,17 @@ export class Viewer {
     this.dirty = true;
   }
 
+  distMax = 2.8;
+  setDistMax(v: number) {
+    this.distMax = v;
+    U.uDistMax.value = v;
+    this.dirty = true;
+    this.onChange();
+  }
+
+  checkerScale = 8;
   setCheckerScale(v: number) {
+    this.checkerScale = v;
     U.uCheckerScale.value = v;
     this.dirty = true;
   }
@@ -1177,7 +1216,7 @@ export class Viewer {
       s.backgroundBlurriness = this.bgMode === 'blur' ? 0.35 : 0;
       s.backgroundIntensity = 1;
     } else {
-      s.background = new THREE.Color(this.bgMode === 'grey' ? 0x5a5d63 : this.bgMode === 'blur' || this.bgMode === 'hdri' ? 0x34363b : 0x1b1c20);
+      s.background = new THREE.Color(this.bgMode === 'grey' ? 0x5a5d63 : this.bgMode === 'blur' || this.bgMode === 'hdri' ? 0x34363b : 0x1b1b1b);
     }
     this.dirty = true;
   }
@@ -1201,21 +1240,41 @@ export class Viewer {
     const clip = this.loaded.clips[i];
     if (!clip) return;
     this.action = this.mixer.clipAction(clip);
+    this.action.setLoop(this.loop ? THREE.LoopRepeat : THREE.LoopOnce, Infinity);
+    this.action.clampWhenFinished = !this.loop;
     this.action.play();
     this.playing = true;
     if (this.cur) this.cur.clip = i;
     this.onChange();
   }
 
+  loop = true;
+  setLoop(v: boolean) {
+    this.loop = v;
+    if (this.action) {
+      this.action.setLoop(v ? THREE.LoopRepeat : THREE.LoopOnce, Infinity);
+      this.action.clampWhenFinished = !v;
+    }
+    this.onChange();
+  }
+
   togglePlay() {
     if (!this.action) return;
     this.playing = !this.playing;
+    if (this.playing) {
+      // play again from the start after a non-looping clip ended
+      const d = this.action.getClip().duration;
+      if (!this.loop && this.action.time >= d - 1e-4) this.action.time = 0;
+      this.action.paused = false;
+      this.action.enabled = true;
+    }
     this.onChange();
   }
 
   seek(t: number) {
     if (!this.action || !this.mixer) return;
     this.action.time = t * this.action.getClip().duration;
+    this.action.enabled = true;
     this.mixer.update(0);
     this.poseHelpers();
     this.ao?.invalidateGeometry();
@@ -1296,6 +1355,10 @@ export class Viewer {
     }
     if (this.mixer && this.playing) {
       this.mixer.update(dt * this.speed);
+      if (!this.loop && this.action && this.action.time >= this.action.getClip().duration - 1e-4) {
+        this.playing = false;
+        this.onChange();
+      }
       this.poseHelpers();
       this.ao?.invalidateGeometry();
       busy = true;

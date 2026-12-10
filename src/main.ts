@@ -1,54 +1,59 @@
 import * as THREE from 'three';
-import { Viewer, HDRIS, type ViewMode, type MapSlot } from './viewer';
+import { Viewer, type ViewMode, type MapSlot } from './viewer';
 import { loadModel, loadTexture, MODEL_EXTS, IMAGE_EXTS, extOf, type Source } from './loaders';
 import { TexMode } from './shaderPatch';
 import { platform } from './platform';
 import { SceneTree } from './tree';
 import { type Doc, type DocState, loadState, saveState, recent, pushRecent, clearRecent } from './docs';
+import { $, ic, esc, el, fmtInt, fmtBytes, splitExt, injectSprite, openMenu, closeMenu, menuOpen, toast, tipAttr, type MenuItem } from './ui/dom';
+import { app, ui, type InspTab } from './ui/state';
+import { renderHeader, updateAO, MODES } from './ui/header';
+import { renderInspector, slotAt, highlightSlot, SLOT_LABEL } from './ui/inspector';
+import { initNav, paintGizmo, renderLegends, initHover, hover, renderAnimBar, updateAnimBar, paintTicks, anim } from './ui/overlays';
 
-const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+injectSprite();
 const viewer = new Viewer($('view') as HTMLCanvasElement);
+viewer.showGizmo = false; // the DOM gizmo (ui/overlays.ts) replaces three's ViewHelper
 (window as any).viewer = viewer; // handy for debugging
-(window as any).h3open = (url: string) => openSource({ name: url.split("/").pop()!, url });
+(window as any).h3open = (url: string) => openSource({ name: url.split('/').pop()!, url });
 
-// ------------------------------------------------------------------ helpers
-let toastTimer = 0;
-function toast(msg: string, ok = false) {
-  const t = $('toast');
-  t.textContent = msg;
-  t.className = ok ? 'ok' : '';
-  t.hidden = false;
-  clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => (t.hidden = true), ok ? 1800 : 6000);
+// ------------------------------------------------------------------ static icons and tooltips
+function setBtn(id: string, icon: string, label: string, key?: string, extra = '') {
+  const b = $(id);
+  b.innerHTML = ic(icon) + extra;
+  b.setAttribute('aria-label', label + (key ? ` (${key})` : ''));
+  b.dataset.tip = label;
+  if (key) b.dataset.k = key;
 }
-function busy(text: string | null) {
-  $('busy').hidden = text === null;
-  if (text) $('busy-text').textContent = text;
-}
-const fmt = (v: number, d = 2) => (Math.abs(v) >= 1000 ? v.toFixed(0) : v.toPrecision(Math.max(d, 3)).replace(/\.?0+$/, ''));
-const fmtInt = (n: number) => n.toLocaleString('en-US');
+setBtn('btn-open', 'open', 'Open file', 'Ctrl+O');
+setBtn('btn-recent', 'recent', 'Recent files', undefined, ic('chev', 'cv'));
+setBtn('btn-scene', 'sideL', 'Scene panel', 'H hides both');
+setBtn('btn-insp', 'sideR', 'Inspector panel', 'H hides both');
+setBtn('btn-help', 'help', 'Keyboard shortcuts', 'F1');
+setBtn('btn-isolate', 'isolate', 'Isolate selection', 'I');
+setBtn('btn-showall', 'showall', 'Show all', 'Shift+I');
+setBtn('btn-collapse', 'collapse', 'Collapse all');
+$('filter-ic').outerHTML = ic('search');
+$('wc-min').innerHTML = ic('min');
+$('wc-max').innerHTML = ic('max');
+$('wc-close').innerHTML = ic('close');
 
 // ------------------------------------------------------------------ tabs (open documents)
 let currentPath: string | null = null;
 const docs: Doc[] = [];
 let active: Doc | null = null;
 let docSeq = 0;
-const MAX_TABS = 8;
-const tree = new SceneTree($('tree-list'), $('tree-details'), viewer);
+const MAX_TABS = 12;
+const tree = new SceneTree($('tree'), $('sel'), viewer, $('scene-cnt'), $('filter-mc'));
+tree.onShowTextures = () => { ui.scope = 'sel'; showInspTab('material'); };
+tree.onSelect = () => refreshPanels();
 
 function captureState(): DocState {
-  return {
-    cam: viewer.getCameraState(),
-    view: viewer.view,
-    texMode: viewer.texMode,
-    matView: +matView.value,
-    uvChannel: viewer.uvChannel,
-    units: viewer.units,
-  };
+  return { cam: viewer.getCameraState(), view: viewer.view, texMode: viewer.texMode, matView: viewer.matView, uvChannel: viewer.uvChannel, units: viewer.units };
 }
 
 function saveActive() {
-  if (!active) return;
+  if (!active || active.status !== 'ready' || active.kind !== 'model' || !active.loaded || viewer.loaded !== active.loaded) return;
   active.state = captureState();
   saveState(active.key, active.state);
 }
@@ -57,21 +62,38 @@ function activate(doc: Doc, first = false) {
   if (active === doc && !first) return;
   saveActive();
   active = doc;
-  const st = doc.state;
-  viewer.units = st?.units ?? doc.loaded.unitHint ?? 1;
-  units.value = String(viewer.units);
-  const view = viewer.view;
-  viewer.setModel(doc.loaded);
-  viewer.setView('model', true);
-  if (st?.uvChannel && viewer.uvChannels.includes(st.uvChannel)) viewer.setUVChannel(st.uvChannel);
-  if (st?.cam) viewer.setCameraState(st.cam);
-  if (st?.texMode !== undefined && (st.texMode !== TexMode.User || viewer.userTex)) setTexMode(st.texMode);
-  if (st?.matView !== undefined) { matView.value = String(st.matView); viewer.setMatView(st.matView); }
-  viewer.setView(st?.view ?? view, true);
   currentPath = doc.path;
   document.title = doc.name + ' — Hyper3DViewer';
-  tree.build(doc.loaded.root);
+  if (doc.kind === 'image') {
+    if (doc.status === 'ready' && doc.tex) {
+      viewer.clear();
+      viewer.setUserTexture(doc.tex, true);
+      viewer.setTexMode(TexMode.User);
+      viewer.setView('uv', true);
+      // fit after the panels changed size
+      requestAnimationFrame(() => requestAnimationFrame(() => { if (active === doc) viewer.frame(); }));
+    } else viewer.clear();
+    tree.build(null);
+  } else if (doc.status !== 'ready' || !doc.loaded) {
+    viewer.clear();
+    tree.build(null);
+  } else {
+    const st = doc.state;
+    viewer.units = st?.units ?? doc.loaded.unitHint ?? 1;
+    const view = viewer.view;
+    if (viewer.userTex?.userData.h3borrowed) viewer.clearUserTexture();
+    viewer.setModel(doc.loaded);
+    viewer.setView('model', true);
+    if (st?.uvChannel && viewer.uvChannels.includes(st.uvChannel)) viewer.setUVChannel(st.uvChannel);
+    if (st?.cam) viewer.setCameraState(st.cam);
+    if (st?.texMode !== undefined && (st.texMode !== TexMode.User || viewer.userTex)) viewer.setTexMode(st.texMode);
+    else if (viewer.texMode === TexMode.User && !viewer.userTex) viewer.setTexMode(TexMode.Material);
+    if (st?.matView !== undefined) viewer.setMatView(st.matView);
+    viewer.setView(st?.view ?? (view === 'uv' && viewer.uvChannels.length ? 'uv' : 'model'), true);
+    tree.build(doc.loaded.root);
+  }
   renderTabs();
+  refresh();
 }
 
 function closeDoc(doc: Doc, activateNext = true) {
@@ -79,37 +101,70 @@ function closeDoc(doc: Doc, activateNext = true) {
   if (i < 0) return;
   if (doc === active) { saveActive(); active = null; }
   docs.splice(i, 1);
-  viewer.disposeModel(doc.loaded);
+  if (doc.loaded) viewer.disposeModel(doc.loaded);
+  if (doc.tex) { if (viewer.userTex === doc.tex) viewer.clearUserTexture(); doc.tex.dispose(); }
   if (doc.src.files && !docs.some((d) => d.src.files === doc.src.files)) doc.src.files.forEach((u) => URL.revokeObjectURL(u));
   if (activateNext && !active) {
     const next = docs[Math.min(i, docs.length - 1)];
     if (next) activate(next);
-    else { tree.build(null); currentPath = null; document.title = 'Hyper3DViewer'; viewer.onChange(); }
+    else {
+      viewer.clear();
+      tree.build(null);
+      currentPath = null;
+      document.title = 'Hyper3DViewer';
+      refresh();
+    }
   }
   renderTabs();
 }
 
+function tabIcon(d: Doc) {
+  if (d.status === 'loading') return ic('spin', 'spin');
+  if (d.status === 'error') return ic('err', 'e');
+  return ic(d.kind === 'image' ? 'image' : 'file3d');
+}
+
 function renderTabs() {
-  const el = $('tabs');
-  el.innerHTML = '';
-  if (!docs.length) {
-    el.innerHTML = '<span id="file-name">Drop a model or texture here</span>';
-    return;
-  }
+  const box = $('tabs');
+  box.innerHTML = '';
+  $('no-file').hidden = docs.length > 0;
   for (const d of docs) {
-    const t = document.createElement('div');
-    t.className = 'tab' + (d === active ? ' on' : '');
-    t.title = d.path ?? d.name;
-    t.innerHTML = '<span></span><button class="x" title="Close (Ctrl+W)">×</button>';
-    (t.firstChild as HTMLElement).textContent = d.name;
-    t.onclick = (e) => {
-      if ((e.target as HTMLElement).classList.contains('x')) closeDoc(d);
-      else activate(d);
-    };
+    const t = el('div', 'tab' + (d === active ? ' on' : '') + (d.status === 'error' ? ' err' : ''));
+    const [nm, ext] = splitExt(d.name);
+    const uvBadge = d === active ? viewer.view === 'uv' && d.kind === 'model' : d.state?.view === 'uv';
+    t.innerHTML = `<button class="tl" role="tab" aria-selected="${d === active}">${tabIcon(d)}<span class="nm"></span><span class="ext"></span>${uvBadge ? '<span class="vb">UV</span>' : ''}</button>` +
+      `<button class="tx" ${tipAttr('Close', 'Ctrl+W')}>${ic('x')}</button>`;
+    (t.querySelector('.nm') as HTMLElement).textContent = nm;
+    (t.querySelector('.ext') as HTMLElement).textContent = ext;
+    (t.querySelector('.tl') as HTMLElement).title = d.path ?? d.name;
+    (t.querySelector('.tl') as HTMLElement).onclick = () => activate(d);
+    (t.querySelector('.tx') as HTMLElement).onclick = () => closeDoc(d);
     t.onauxclick = (e) => { if (e.button === 1) closeDoc(d); };
-    el.appendChild(t);
+    (t as any)._doc = d;
+    box.appendChild(t);
   }
-  el.querySelector('.tab.on')?.scrollIntoView({ inline: 'nearest' });
+  fitTabs();
+}
+
+/** Tabs shrink to 96 px, then the ones that do not fit go into "+N ▾"; the active tab stays visible. */
+function fitTabs() {
+  const box = $('tabs'), more = $('tabs-more');
+  const tabs = [...box.children] as HTMLElement[];
+  tabs.forEach((t) => (t.hidden = false));
+  more.hidden = true;
+  const hiddenDocs: Doc[] = [];
+  const fits = () => box.scrollWidth <= box.clientWidth + 1;
+  if (!fits()) {
+    more.hidden = false;
+    for (let i = tabs.length - 1; i >= 0 && !fits(); i--) {
+      if ((tabs[i] as any)._doc === active) continue;
+      tabs[i].hidden = true;
+      hiddenDocs.unshift((tabs[i] as any)._doc);
+    }
+  }
+  more.innerHTML = `<span>+${hiddenDocs.length}</span>` + ic('chev', 'cv');
+  more.setAttribute('aria-label', `${hiddenDocs.length} more open files`);
+  more.onclick = () => openMenu(more, hiddenDocs.map((d) => ({ label: d.name, icon: d.kind === 'image' ? 'image' : 'file3d', onClick: () => activate(d) })), { width: 240 });
 }
 
 function cycleTab(dir: 1 | -1) {
@@ -118,73 +173,98 @@ function cycleTab(dir: 1 | -1) {
   activate(docs[(i + dir + docs.length) % docs.length]);
 }
 
-// remember camera when the user stops moving it, and on exit
 viewer.controls.addEventListener('end', () => saveActive());
 window.addEventListener('beforeunload', () => saveActive());
 
-// recent files menu
-const recentMenu = $('recent-menu');
-function renderRecent() {
+// ------------------------------------------------------------------ recent files
+const ago = (t: number) => {
+  const s = (Date.now() - t) / 1000;
+  if (s < 90) return 'just now';
+  if (s < 3600) return Math.round(s / 60) + ' min ago';
+  if (s < 86400) return Math.round(s / 3600) + ' h ago';
+  if (s < 172800) return 'Yesterday';
+  return new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+};
+function recentMenu(anchor: HTMLElement) {
   const list = recent();
-  recentMenu.innerHTML = '';
-  if (!list.length) { recentMenu.innerHTML = '<div class="it dis">Nothing yet</div>'; return; }
+  const items: MenuItem[] = [{ head: 'Recent files' }];
+  if (!list.length) items.push({ label: 'Nothing yet', disabled: true });
   for (const r of list) {
-    const it = document.createElement('div');
     const canOpen = !!r.path && platform.isDesktop;
-    it.className = 'it' + (canOpen ? '' : ' dis');
-    it.title = r.path ?? 'Drop the file again in the browser version';
-    it.textContent = r.name;
-    const small = document.createElement('small');
-    small.textContent = r.path ? r.path.replace(/[\\/][^\\/]*$/, '') : '';
-    it.appendChild(small);
-    if (canOpen) it.onclick = () => { recentMenu.hidden = true; openPath(r.path!); };
-    recentMenu.appendChild(it);
+    items.push({ label: r.name, icon: IMAGE_EXTS.includes(extOf(r.name)) ? 'image' : 'file3d', key: ago(r.t), disabled: !canOpen, title: r.path ?? 'Drop the file again in the browser version', onClick: () => openPath(r.path!) });
   }
-  const hr = document.createElement('hr');
-  recentMenu.appendChild(hr);
-  const clr = document.createElement('div');
-  clr.className = 'it';
-  clr.textContent = 'Clear list';
-  clr.onclick = () => { clearRecent(); renderRecent(); };
-  recentMenu.appendChild(clr);
+  if (list.length) items.push({ sep: true }, { label: 'Clear list', onClick: () => { clearRecent(); refresh(); } });
+  openMenu(anchor, items, { width: 300 });
 }
-$('btn-recent').onclick = (e) => { e.stopPropagation(); renderRecent(); recentMenu.hidden = !recentMenu.hidden; };
-window.addEventListener('click', (e) => { if (!recentMenu.contains(e.target as Node)) recentMenu.hidden = true; });
+$('btn-recent').onclick = (e) => recentMenu(e.currentTarget as HTMLElement);
 
 // ------------------------------------------------------------------ opening files
+function newDoc(src: Source, path: string | null, kind: 'model' | 'image'): Doc {
+  return { id: ++docSeq, name: src.name, key: path ?? src.name, path, src, kind, status: 'loading', loaded: null, t0: performance.now(), state: loadState(path ?? src.name) };
+}
 
-export async function openSource(src: Source, path: string | null = null) {
+async function fileSize(src: Source): Promise<number | undefined> {
+  if (src.url.startsWith('blob:')) {
+    try { return (await (await fetch(src.url)).blob()).size; } catch { return undefined; }
+  }
+  return undefined;
+}
+
+export async function openSource(src: Source, path: string | null = null, asImageTab = false) {
   const ext = extOf(src.name);
-  try {
-    if (IMAGE_EXTS.includes(ext)) {
-      busy('Texture…');
+  const isImage = IMAGE_EXTS.includes(ext);
+  // an image opened while a model is shown: preview it on the model (Custom mode)
+  if (isImage && !asImageTab && active?.kind === 'model' && viewer.loaded) {
+    try {
       const t = await loadTexture(src, viewer.renderer);
       viewer.setUserTexture(t);
-      if (viewer.texMode === TexMode.Material || !viewer.loaded) setTexMode(TexMode.User);
-      if (!viewer.loaded) viewer.setView('uv', viewer.view === 'uv');
-    } else {
-      const key = path ?? src.name;
-      const open = docs.find((d) => d.key === key);
-      if (open && path) { activate(open); return; }
-      busy('Loading ' + src.name + '…');
-      const t0 = performance.now();
-      const l = await loadModel(src, viewer.renderer);
-      const doc: Doc = { id: ++docSeq, name: src.name, key, path, src, loaded: l, state: loadState(key) };
-      if (open) closeDoc(open, false); // same file name dropped again in the browser: replace
-      docs.push(doc);
-      while (docs.length > MAX_TABS) closeDoc(docs.find((d) => d !== doc)!, false);
-      activate(doc, true);
-      pushRecent(src.name, path);
-      l.settled.then(() => { if (active === doc) viewer.onChange(); });
-      setTimeout(() => { if (active === doc) { renderInfo(); } }, 2500);
-      toast(`${src.name}: ${((performance.now() - t0) / 1000).toFixed(2)} s`, true);
+      viewer.setTexMode(TexMode.User);
+      toast(`${src.name}: shown as Custom texture`, true);
+    } catch (e: any) {
+      toast(`Cannot open ${src.name}: ${e?.message ?? e}`);
     }
+    return;
+  }
+  const key = path ?? src.name;
+  const open = docs.find((d) => d.key === key);
+  if (open && path && open.status !== 'error') { activate(open); return; }
+  if (open) closeDoc(open, false);
+  const doc = newDoc(src, path, isImage ? 'image' : 'model');
+  docs.push(doc);
+  while (docs.length > MAX_TABS) closeDoc(docs.find((d) => d !== doc && d !== active)!, false);
+  activate(doc, true);
+  fileSize(src).then((s) => { doc.size = s; });
+  try {
+    if (isImage) doc.tex = await loadTexture(src, viewer.renderer);
+    else doc.loaded = await loadModel(src, viewer.renderer);
+    doc.loadTime = (performance.now() - doc.t0) / 1000;
+    if (!docs.includes(doc)) { // closed while loading
+      if (doc.loaded) viewer.disposeModel(doc.loaded);
+      doc.tex?.dispose();
+      return;
+    }
+    doc.status = 'ready';
+    pushRecent(src.name, path);
+    if (active === doc) activate(doc, true);
+    else renderTabs();
+    doc.loaded?.settled.then(() => { if (active === doc) { viewer.onChange(); refresh(); } });
+    toast(`${src.name} · ${doc.loadTime.toFixed(2)} s`, true);
   } catch (e: any) {
     console.error(e);
-    toast(`Cannot open ${src.name}: ${e?.message ?? e}`);
-  } finally {
-    busy(null);
+    doc.status = 'error';
+    const msg = String(e?.message ?? e);
+    doc.error = { message: explainError(src.name, msg), detail: msg + (e?.stack ? '\n' + String(e.stack).split('\n').slice(1, 4).join('\n') : '') };
+    if (active === doc) activate(doc, true);
+    else renderTabs();
   }
+}
+
+function explainError(name: string, msg: string) {
+  const ext = extOf(name);
+  if (/FBX version|ASCII/i.test(msg) && ext === 'fbx') return 'This FBX version or ASCII FBX is not supported. Re-export from your DCC as binary FBX 2013 or newer.';
+  if (/fetch|404|not found|Failed to load/i.test(msg)) return 'The file could not be read. It may have been moved, renamed or locked by another program.';
+  if (!MODEL_EXTS.includes(ext) && !IMAGE_EXTS.includes(ext)) return `“.${ext}” is not a supported format.`;
+  return 'The importer could not read this file. It may be damaged or use a feature the importer does not support.';
 }
 
 function openFileList(files: File[], pos?: { x: number; y: number }) {
@@ -195,26 +275,25 @@ function openFileList(files: File[], pos?: { x: number; y: number }) {
   const image = files.find((f) => IMAGE_EXTS.includes(extOf(f.name)));
   const main = model ?? image;
   if (!main) return toast('Unsupported format: ' + files[0].name);
-  // An HDR/EXR dropped into the viewport becomes the environment
-  if (!model && image && pos && ['hdr', 'exr'].includes(extOf(image.name))) {
-    useHdri(image.name, map.get(image.name.toLowerCase())!);
-    return;
-  }
-  // An image dropped onto an open model: ask which material slot it goes to
-  if (!model && image && viewer.loaded && pos) {
-    askSlot({ name: image.name, url: map.get(image.name.toLowerCase())!, files: map }, pos);
-    return;
-  }
-  openSource({ name: main.name, url: map.get(main.name.toLowerCase())!, files: map });
-  // A model + texture dropped together: also apply the texture
-  if (model && image && files.length === 2) {
-    openSource({ name: image.name, url: map.get(image.name.toLowerCase())!, files: map });
-  }
+  const src = (f: File): Source => ({ name: f.name, url: map.get(f.name.toLowerCase())!, files: map });
+  if (!model && image && pos) return dropImage(src(image), pos);
+  openSource(src(main));
+  if (model && image && files.length === 2) openSource(src(image));
+}
+
+/** An image dropped into the window: HDR = environment, on a slot row = replace, on a model = slot menu. */
+function dropImage(src: Source, pos: { x: number; y: number }) {
+  if (['hdr', 'exr'].includes(extOf(src.name)) && viewer.loaded) { useHdri(src.name, src.url); return; }
+  const target = slotAt(pos.x, pos.y);
+  if (target) { assignTexture(src, target.slot as MapSlot, [target.mat]); return; }
+  if (viewer.loaded && $('vp').contains(document.elementFromPoint(pos.x, pos.y))) { askSlot(src, pos); return; }
+  openSource(src, null, !viewer.loaded);
 }
 
 async function openPath(path: string) {
   const name = path.split(/[\\/]/).pop()!;
-  await openSource({ name, url: platform.fileUrl(path) }, IMAGE_EXTS.includes(extOf(name)) ? currentPath : path);
+  const isImg = IMAGE_EXTS.includes(extOf(name));
+  await openSource({ name, url: platform.fileUrl(path) }, path, isImg && !viewer.loaded);
 }
 
 async function step(dir: 1 | -1) {
@@ -225,462 +304,540 @@ async function step(dir: 1 | -1) {
   openPath(list[(i + dir + list.length) % list.length]);
 }
 
-$('btn-open').onclick = async () => {
+async function pickOpen() {
   if (platform.pickFiles) {
     const p = await platform.pickFiles([...MODEL_EXTS, ...IMAGE_EXTS]);
     if (p) openPath(p);
   } else $('file-input').click();
-};
-$('file-input').onchange = (e) => openFileList([...((e.target as HTMLInputElement).files ?? [])]);
-$('btn-tex').onclick = async () => {
+}
+$('btn-open').onclick = pickOpen;
+$('file-input').onchange = (e) => { openFileList([...((e.target as HTMLInputElement).files ?? [])]); (e.target as HTMLInputElement).value = ''; };
+async function pickTexture() {
   if (platform.pickFiles) {
     const p = await platform.pickFiles(IMAGE_EXTS);
-    if (p) openPath(p);
+    if (p) openSource({ name: p.split(/[\\/]/).pop()!, url: platform.fileUrl(p) }, p, !viewer.loaded);
   } else $('tex-input').click();
-};
-$('tex-input').onchange = (e) => openFileList([...((e.target as HTMLInputElement).files ?? [])]);
+}
+$('tex-input').onchange = (e) => { openFileList([...((e.target as HTMLInputElement).files ?? [])]); (e.target as HTMLInputElement).value = ''; };
 
 // browser drag & drop (Tauri delivers native paths through platform.onDrop)
 const drop = $('drop');
-window.addEventListener('dragover', (e) => { e.preventDefault(); drop.hidden = false; });
-window.addEventListener('dragleave', (e) => { if (!e.relatedTarget) drop.hidden = true; });
+window.addEventListener('dragover', (e) => { e.preventDefault(); drop.hidden = false; highlightSlot(e.clientX, e.clientY); });
+window.addEventListener('dragleave', (e) => { if (!e.relatedTarget) { drop.hidden = true; highlightSlot(null); } });
 window.addEventListener('drop', (e) => {
   e.preventDefault();
   drop.hidden = true;
+  highlightSlot(null);
   if (e.dataTransfer?.files.length) openFileList([...e.dataTransfer.files], { x: e.clientX, y: e.clientY });
 });
 platform.onDrop?.((paths, hovering, pos) => {
   drop.hidden = !hovering;
-  if (hovering || !paths.length) return;
+  if (hovering || !paths.length) { highlightSlot(null); return; }
   const model = paths.find((p) => MODEL_EXTS.includes(extOf(p)));
   const images = paths.filter((p) => IMAGE_EXTS.includes(extOf(p)));
-  if (model) openPath(model);
-  else if (images.length && ['hdr', 'exr'].includes(extOf(images[0]))) {
-    useHdri(images[0].split(/[\\/]/).pop()!, platform.fileUrl(images[0]));
-    return;
-  } else if (images.length && viewer.loaded && pos) {
-    const name = images[0].split(/[\\/]/).pop()!;
-    askSlot({ name, url: platform.fileUrl(images[0]) }, pos);
+  if (model) {
+    openPath(model);
+    if (images.length && paths.length === 2) openPath(images[0]);
     return;
   }
-  if (images.length && (!model || paths.length === 2)) openPath(images[0]);
+  if (images.length) {
+    const name = images[0].split(/[\\/]/).pop()!;
+    if (pos) dropImage({ name, url: platform.fileUrl(images[0]) }, pos);
+    else openPath(images[0]);
+  }
 });
 
-// ------------------------------------------------------------------ drop texture into a material slot
-const SLOTS: [MapSlot | 'preview', string][] = [
+// ------------------------------------------------------------------ textures into material slots
+const DROP_SLOTS: [MapSlot | 'preview', string][] = [
   ['map', 'Base color'], ['normalMap', 'Normal'], ['roughnessMap', 'Roughness'], ['metalnessMap', 'Metallic'],
   ['aoMap', 'Ambient occlusion'], ['emissiveMap', 'Emissive'], ['alphaMap', 'Opacity'], ['bumpMap', 'Bump / height'],
-  ['preview', 'Preview only (Custom mode)'],
 ];
-const slotMenu = $('slot-menu');
+function guessSlot(name: string): MapSlot | null {
+  const n = name.toLowerCase().replace(/\.[^.]+$/, '');
+  const has = (...k: string[]) => k.some((x) => new RegExp(`(^|[_\\-. ])${x}($|[_\\-. 0-9])`).test(n));
+  if (has('n', 'nrm', 'normal', 'norm', 'normalmap')) return 'normalMap';
+  if (has('bc', 'basecolor', 'albedo', 'diffuse', 'diff', 'col', 'color', 'd')) return 'map';
+  if (has('r', 'rough', 'roughness')) return 'roughnessMap';
+  if (has('m', 'metal', 'metallic', 'metalness')) return 'metalnessMap';
+  if (has('ao', 'occlusion', 'ambientocclusion')) return 'aoMap';
+  if (has('e', 'emissive', 'emission', 'emit')) return 'emissiveMap';
+  if (has('a', 'alpha', 'opacity', 'mask')) return 'alphaMap';
+  if (has('h', 'height', 'bump', 'disp')) return 'bumpMap';
+  return null;
+}
 function askSlot(src: Source, pos: { x: number; y: number }) {
   const target = viewer.selObject ? `“${viewer.selObject.name || 'selection'}”` : 'all materials';
-  slotMenu.innerHTML = '';
-  const hd = document.createElement('div');
-  hd.className = 'hd';
-  hd.textContent = `${src.name} → ${target}`;
-  slotMenu.appendChild(hd);
-  for (const [slot, label] of SLOTS) {
-    const it = document.createElement('div');
-    it.className = 'it';
-    it.textContent = label;
-    it.onclick = async () => {
-      slotMenu.hidden = true;
-      if (slot === 'preview') return openSource(src);
-      busy('Texture…');
-      try {
-        // glTF materials sample textures V-down; everything else V-up
-        const t = await loadTexture(src, viewer.renderer, !viewer.loaded?.flipV);
-        const n = viewer.assignMap(t, slot);
-        toast(`${label}: ${src.name} → ${n} material${n === 1 ? '' : 's'}`, true);
-      } catch (e: any) {
-        toast(`Cannot open ${src.name}: ${e?.message ?? e}`);
-      } finally {
-        busy(null);
-      }
-    };
-    slotMenu.appendChild(it);
-  }
-  const cancel = document.createElement('div');
-  cancel.className = 'it dis';
-  cancel.textContent = 'Cancel (Esc)';
-  cancel.onclick = () => (slotMenu.hidden = true);
-  slotMenu.appendChild(document.createElement('hr'));
-  slotMenu.appendChild(cancel);
-  slotMenu.hidden = false;
-  const r = slotMenu.getBoundingClientRect();
-  slotMenu.style.left = Math.min(pos.x, innerWidth - r.width - 8) + 'px';
-  slotMenu.style.top = Math.min(pos.y, innerHeight - r.height - 8) + 'px';
+  const guess = guessSlot(src.name);
+  const items: MenuItem[] = [{ head: `${src.name} → ${target}` }];
+  for (const [slot, label] of DROP_SLOTS) items.push({ label, key: slot === guess ? 'from name' : undefined, onClick: () => assignTexture(src, slot as MapSlot) });
+  items.push({ sep: true }, { label: 'Preview only (Custom mode)', icon: 'm_custom', onClick: () => openSource(src) },
+    { label: 'Use as environment', icon: 'hdri', disabled: !['hdr', 'exr'].includes(extOf(src.name)), onClick: () => useHdri(src.name, src.url) });
+  openMenu(pos, items, { width: 280 });
 }
-window.addEventListener('pointerdown', (e) => { if (!slotMenu.hidden && !slotMenu.contains(e.target as Node)) slotMenu.hidden = true; });
-
-// ------------------------------------------------------------------ UI wiring
-function segOn(id: string, attr: string, value: string) {
-  $(id).querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset[attr] === value));
-}
-
-function setView(v: ViewMode) {
-  viewer.setView(v);
-}
-$('seg-view').onclick = (e) => {
-  const v = (e.target as HTMLElement).dataset.view as ViewMode | undefined;
-  if (v) setView(v);
-};
-
-function setTexMode(m: number) {
-  viewer.setTexMode(m);
-}
-$('seg-tex').onclick = (e) => {
-  const t = (e.target as HTMLElement).dataset.tex;
-  if (t === undefined) return;
-  if (+t === TexMode.User && !viewer.userTex) { $('btn-tex').click(); return; }
-  setTexMode(+t);
-};
-$('seg-ch').onclick = (e) => {
-  const c = (e.target as HTMLElement).dataset.ch;
-  if (!c) return;
-  segOn('seg-ch', 'ch', c);
-  viewer.setChannel(['rgb', 'r', 'g', 'b', 'a'].indexOf(c));
-};
-const checker = $<HTMLInputElement>('checker-scale');
-checker.oninput = () => { viewer.setCheckerScale(+checker.value); $('checker-scale-v').textContent = checker.value; };
-
-const uvSel = $<HTMLSelectElement>('uv-channel');
-uvSel.onchange = () => viewer.setUVChannel(uvSel.value);
-const chkWire = $<HTMLInputElement>('chk-wire'), chkWireUV = $<HTMLInputElement>('chk-wire-uv');
-$('chk-normflip').onchange = (e) => viewer.setNormalFlipY((e.target as HTMLInputElement).checked);
-$('btn-tex-clear').onclick = () => viewer.clearUserTexture();
-const helperLen = $<HTMLInputElement>('helper-len');
-helperLen.oninput = () => { $('helper-len-v').textContent = helperLen.value + '×'; viewer.setHelperScale(+helperLen.value); };
-const SLOT_LABEL: Record<string, string> = {
-  map: 'Base color', normalMap: 'Normal', roughnessMap: 'Roughness', metalnessMap: 'Metallic', aoMap: 'AO',
-  emissiveMap: 'Emissive', alphaMap: 'Opacity', bumpMap: 'Bump', displacementMap: 'Displacement', specularMap: 'Specular',
-  clearcoatMap: 'Clearcoat', clearcoatNormalMap: 'Clearcoat normal', transmissionMap: 'Transmission', sheenColorMap: 'Sheen', lightMap: 'Lightmap',
-};
-/** Textures in use (selection or all), each with a remove button. */
-function renderMatMaps() {
-  const el = $('mat-maps');
-  const list = viewer.mapsInUse();
-  const scope = viewer.selObject ? `“${viewer.selObject.name || 'selection'}”` : 'all objects';
-  el.innerHTML = '';
-  const hd = document.createElement('div');
-  hd.className = 'muted';
-  hd.textContent = list.length ? `Textures on ${scope}:` : `No textures on ${scope}. Drop an image on the model to add one.`;
-  el.appendChild(hd);
-  for (const it of list) {
-    const r = document.createElement('div');
-    r.className = 'row maprow';
-    const n = document.createElement('span');
-    n.textContent = SLOT_LABEL[it.slot] ?? it.slot;
-    n.title = it.names.join('\n');
-    const b = document.createElement('button');
-    b.textContent = 'Remove';
-    b.title = `Remove the ${n.textContent!.toLowerCase()} texture from ${scope}`;
-    b.onclick = () => { viewer.removeSlot(it.slot); renderMatMaps(); };
-    r.append(n, b);
-    el.appendChild(r);
-  }
-  if (viewer.hasChangedMaps) {
-    const b = document.createElement('button');
-    b.className = 'wide';
-    b.textContent = 'Restore original textures';
-    b.title = `Put back the textures the file came with (${scope})`;
-    b.onclick = () => viewer.restoreOriginalMaps();
-    el.appendChild(b);
+async function assignTexture(src: Source, slot: MapSlot, only?: THREE.Material[]) {
+  try {
+    // glTF materials sample textures V-down; everything else V-up
+    const t = await loadTexture(src, viewer.renderer, !viewer.loaded?.flipV);
+    const n = viewer.assignMap(t, slot, only);
+    toast(`${SLOT_LABEL[slot] ?? slot}: ${src.name} → ${n} material${n === 1 ? '' : 's'}`, true);
+  } catch (e: any) {
+    toast(`Cannot open ${src.name}: ${e?.message ?? e}`);
   }
 }
-const chkFaces = $<HTMLInputElement>('chk-uv-faces'), chkNearest = $<HTMLInputElement>('chk-nearest');
-chkFaces.onchange = () => viewer.setUVFaces(chkFaces.checked);
-chkNearest.onchange = () => viewer.setNearest(chkNearest.checked);
-chkWire.onchange = chkWireUV.onchange = () => viewer.setWire(chkWire.checked, chkWireUV.checked);
+let locateTarget: { mat: THREE.Material; slot: string } | null = null;
+async function locateTexture(mat: THREE.Material, slot: string) {
+  if (platform.pickFiles) {
+    const p = await platform.pickFiles(IMAGE_EXTS);
+    if (p) assignTexture({ name: p.split(/[\\/]/).pop()!, url: platform.fileUrl(p) }, slot as MapSlot, [mat]);
+  } else {
+    locateTarget = { mat, slot };
+    $('locate-input').click();
+  }
+}
+{
+  const inp = document.createElement('input');
+  inp.type = 'file';
+  inp.id = 'locate-input';
+  inp.accept = 'image/*,.tga,.dds,.ktx2,.tif,.tiff,.exr,.hdr';
+  inp.hidden = true;
+  inp.onchange = () => {
+    const f = inp.files?.[0];
+    if (f && locateTarget) assignTexture({ name: f.name, url: URL.createObjectURL(f) }, locateTarget.slot as MapSlot, [locateTarget.mat]);
+    inp.value = '';
+  };
+  document.body.appendChild(inp);
+}
 
-const units = $<HTMLSelectElement>('units'), texRes = $<HTMLSelectElement>('tex-res');
-units.onchange = texRes.onchange = () => { viewer.units = +units.value; viewer.texRes = +texRes.value; renderStats(); };
-
-const hdri = $<HTMLSelectElement>('hdri');
-hdri.innerHTML = HDRIS.map((h) => `<option value="${h.id}">${h.name}</option>`).join('');
-hdri.onchange = async () => { busy('HDRI…'); try { await viewer.setEnvironment(hdri.value); } finally { busy(null); } };
-const chkNeutral = $<HTMLInputElement>('chk-neutral');
-chkNeutral.onchange = async () => { busy('HDRI…'); try { await viewer.setNeutralEnv(chkNeutral.checked); } finally { busy(null); } };
+// ------------------------------------------------------------------ environment
 async function useHdri(name: string, url: string) {
-  busy('HDRI…');
   try {
     await viewer.setCustomEnvironment(name, url);
-    let opt = hdri.querySelector('option[value=custom]') as HTMLOptionElement | null;
-    if (!opt) { opt = document.createElement('option'); opt.value = 'custom'; hdri.appendChild(opt); }
-    opt.textContent = 'File: ' + name;
-    hdri.value = 'custom';
-    if (bgMode.value === 'dark' || bgMode.value === 'grey') { bgMode.value = 'blur'; viewer.setBackground('blur'); }
+    ui.customEnv = name;
+    if (ui.bg === 'dark' || ui.bg === 'grey') { ui.bg = 'blur'; viewer.setBackground('blur'); }
+    toast(`Environment: ${name}`, true);
   } catch (e: any) {
     toast(`Cannot open ${name}: ${e?.message ?? e}`);
-  } finally { busy(null); }
+  }
+  refresh();
 }
-$('btn-hdri').onclick = async () => {
+async function pickHdri() {
   if (platform.pickFiles) {
     const p = await platform.pickFiles(['hdr', 'exr']);
     if (p) useHdri(p.split(/[\\/]/).pop()!, platform.fileUrl(p));
   } else $('hdri-input').click();
-};
+}
 $('hdri-input').onchange = (e) => {
   const f = (e.target as HTMLInputElement).files?.[0];
   if (f) useHdri(f.name, URL.createObjectURL(f));
 };
-const bgMode = $<HTMLSelectElement>('bg-mode');
-bgMode.onchange = () => viewer.setBackground(bgMode.value);
-const exposure = $<HTMLInputElement>('exposure');
-exposure.oninput = () => viewer.setExposure(+exposure.value);
-const envRot = $<HTMLInputElement>('env-rot');
-envRot.oninput = () => viewer.setEnvRotation(+envRot.value);
-const AO_MODES = ['off', 'ssao', 'rt'] as const;
-function setAO(m: (typeof AO_MODES)[number]) {
-  viewer.setAO(m);
-  segOn('seg-ao', 'ao', m);
-}
-$('seg-ao').onclick = (e) => {
-  const m = (e.target as HTMLElement).dataset.ao as (typeof AO_MODES)[number] | undefined;
-  if (m) setAO(m);
-};
-const aoStrength = $<HTMLInputElement>('ao-strength');
-aoStrength.oninput = () => viewer.setAOStrength(+aoStrength.value);
-const chkGrid = $<HTMLInputElement>('chk-grid');
-chkGrid.onchange = () => viewer.setShowGrid(chkGrid.checked);
 
-const matView = $<HTMLSelectElement>('mat-view');
-matView.onchange = () => { viewer.setMatView(+matView.value); saveActive(); };
-for (const [id, k] of [['chk-seams', 'seams'], ['chk-issues', 'issues'], ['chk-normals', 'normals'], ['chk-tangents', 'tangents'], ['chk-skeleton', 'skeleton']] as const) {
-  const c = $<HTMLInputElement>(id);
-  c.onchange = () => {
-    if (k === 'issues' || k === 'seams') busy('Analyzing UVs…');
-    // let the spinner paint before the (synchronous) analysis
-    setTimeout(() => { try { viewer.setInspect(k, c.checked); } finally { busy(null); } }, 16);
-  };
+// ------------------------------------------------------------------ app hooks for the UI modules
+function setInspect(k: 'seams' | 'issues' | 'normals' | 'tangents' | 'skeleton', v: boolean) {
+  // let the header repaint before the (synchronous) UV analysis
+  setTimeout(() => { viewer.setInspect(k, v); refresh(); }, 0);
 }
-$('btn-isolate').onclick = () => tree.isolateSelected();
-$('seg-shade').onclick = (e) => {
-  const v = (e.target as HTMLElement).dataset.shade;
-  if (v) viewer.setWireDisplay(v === 'wire');
-};
-const chkGizmo = $<HTMLInputElement>('chk-gizmo');
-chkGizmo.onchange = () => { viewer.showGizmo = chkGizmo.checked; $('nav').classList.toggle('hidden', !chkGizmo.checked); viewer.invalidate(); };
-
-// Blender-like navigation widgets: drag the gizmo to orbit, click an axis to snap; drag hand/zoom buttons
-function dragTool(el: HTMLElement, onMove: (dx: number, dy: number) => void, onClick?: (e: PointerEvent) => void) {
-  el.addEventListener('pointerdown', (e) => {
-    e.preventDefault();
-    el.setPointerCapture(e.pointerId);
-    let lx = e.clientX, ly = e.clientY, moved = 0;
-    const move = (ev: PointerEvent) => {
-      const dx = ev.clientX - lx, dy = ev.clientY - ly;
-      lx = ev.clientX; ly = ev.clientY;
-      moved += Math.abs(dx) + Math.abs(dy);
-      if (moved > 3) onMove(dx, dy);
-    };
-    const up = (ev: PointerEvent) => {
-      el.removeEventListener('pointermove', move);
-      el.removeEventListener('pointerup', up);
-      if (moved <= 3) onClick?.(ev);
-      saveActive();
-    };
-    el.addEventListener('pointermove', move);
-    el.addEventListener('pointerup', up);
-  });
+function setTexMode(m: number) {
+  if (m === TexMode.User && !viewer.userTex) { pickTexture(); return; }
+  viewer.setTexMode(m);
+  saveActive();
 }
-dragTool($('nav-gizmo'), (dx, dy) => viewer.orbitBy(dx, dy), (e) => viewer.gizmoClick(e));
-dragTool($('nav-pan'), (dx, dy) => viewer.panBy(dx, dy));
-dragTool($('nav-zoom'), (_dx, dy) => viewer.zoomBy(dy));
-$('nav-frame').onclick = () => viewer.frame();
-$('btn-showall').onclick = () => tree.showAll();
-
-// animation bar
-const animPlay = $('anim-play'), animClip = $<HTMLSelectElement>('anim-clip'), animTime = $<HTMLInputElement>('anim-time');
-const animSpeed = $<HTMLSelectElement>('anim-speed');
-animPlay.onclick = () => viewer.togglePlay();
-animClip.onchange = () => viewer.playClip(+animClip.value);
-animSpeed.onchange = () => (viewer.speed = +animSpeed.value);
-let scrubbing = false;
-animTime.addEventListener('pointerdown', () => { scrubbing = true; if (viewer.playing) viewer.togglePlay(); });
-animTime.addEventListener('pointerup', () => (scrubbing = false));
-animTime.oninput = () => viewer.seek(+animTime.value);
-function animLoop() {
-  const { t, dur } = viewer.animTime;
-  if (dur > 0 && !scrubbing) {
-    animTime.value = String(Math.min(t, dur) / dur);
-  }
-  const st = viewer.aoStatus, aoEl = $('ao-status');
-  if (aoEl.textContent !== st) aoEl.textContent = st;
-  aoEl.hidden = !st;
-  const cur = dur > 0 ? Math.min(t, dur).toFixed(2) : '0.00';
-  const len = dur.toFixed(2) + ' s';
-  if ($('anim-cur').textContent !== cur) $('anim-cur').textContent = cur;
-  if ($('anim-t').textContent !== len) $('anim-t').textContent = len;
-  requestAnimationFrame(animLoop);
+function setView(v: ViewMode) {
+  if (v === 'uv' && viewer.loaded && !viewer.uvChannels.length) { toast('UV view unavailable: this file has no UV coordinates'); return; }
+  if (v === 'model' && !viewer.loaded) return;
+  viewer.setView(v);
+  saveActive();
+  renderTabs();
 }
-animLoop();
-
-// measuring under cursor
-const chkMeasure = $<HTMLInputElement>('chk-measure');
-const measure = $('measure');
-let mq: PointerEvent | null = null;
-viewer.renderer.domElement.addEventListener('pointermove', (e) => {
-  if (!chkMeasure.checked) return;
-  if (!mq) requestAnimationFrame(() => {
-    const ev = mq!;
-    mq = null;
-    const r = viewer.renderer.domElement.getBoundingClientRect();
-    const ndc = new THREE.Vector2(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1);
-    const m = viewer.measureAt(ndc);
-    if (!m) { measure.hidden = true; return; }
-    const perMeter = m.ratio / viewer.units; // UV units per meter
-    measure.hidden = false;
-    measure.style.left = ev.clientX - r.left + 16 + 'px';
-    measure.style.top = ev.clientY - r.top + 12 + 'px';
-    const udim = m.uv && m.uv.x >= 0 && m.uv.y >= 0 ? 1001 + Math.floor(m.uv.x) + Math.floor(m.uv.y) * 10 : '-';
-    measure.textContent =
-      `${m.mesh.name || "mesh"}\n` +
-      `UV  ${m.uv ? m.uv.x.toFixed(3) + ', ' + m.uv.y.toFixed(3) : '-'}   UDIM ${udim}\n` +
-      `${fmt(perMeter * viewer.texRes)} px/m @${viewer.texRes}\n` +
-      `1 tile = ${fmt(1 / perMeter)} m\n` +
-      `vs. median: ${fmt(m.ratio / (viewer.stats?.median || 1))}×`;
-  });
-  mq = e;
+function setAO(m: 'off' | 'ssao' | 'rt') { viewer.setAO(m); refresh(); }
+function showInspTab(t: InspTab) {
+  ui.inspTab = t;
+  if (layout.inspDrawer) { layout.drawer = 'insp'; applyLayout(); }
+  else if (!layout.insp) { layout.insp = true; applyLayout(); }
+  renderInspector();
+}
+Object.assign(app, {
+  viewer, tree, active: () => active, refresh, pickTexture, pickHdri,
+  useHdriPreset: async (id: string) => { await viewer.setEnvironment(id); refresh(); },
+  setInspect, setTexMode, setView, setAO, showInspTab, locateTexture,
+  setGrid: (v: boolean) => { ui.grid = v; viewer.setShowGrid(v); refresh(); },
+  setGizmo: (v: boolean) => { ui.gizmo = v; $('nav').hidden = !v || viewer.view === 'uv'; refresh(); },
+  setNearest: (v: boolean) => { viewer.setNearest(v); refresh(); },
+  setUnits: (u: number) => { viewer.units = u; saveActive(); refresh(); },
+  setTexRes: (r: number) => { viewer.texRes = r; refresh(); },
 });
-viewer.renderer.domElement.addEventListener('pointerleave', () => (measure.hidden = true));
+
+// ------------------------------------------------------------------ layout: panels, drawers, splitters
+const layout = {
+  scene: true, insp: true, // docked panels shown (user toggles)
+  sceneDrawer: false, inspDrawer: false, // the window is too narrow to dock them
+  drawer: null as null | 'scene' | 'insp', // open drawer
+  hidden: false, // H
+};
+{
+  const sv = JSON.parse(localStorage.getItem('h3.layout') ?? '{}');
+  if (typeof sv.scene === 'boolean') layout.scene = sv.scene;
+  if (typeof sv.insp === 'boolean') layout.insp = sv.insp;
+  if (sv.sw) document.documentElement.style.setProperty('--scene-w', sv.sw + 'px');
+  if (sv.iw) document.documentElement.style.setProperty('--insp-w', sv.iw + 'px');
+}
+const saveLayout = () => localStorage.setItem('h3.layout', JSON.stringify({
+  scene: layout.scene, insp: layout.insp,
+  sw: parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--scene-w')) || undefined,
+  iw: parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--insp-w')) || undefined,
+}));
+
+function applyLayout() {
+  const w = window.innerWidth;
+  layout.inspDrawer = w < 1200;
+  layout.sceneDrawer = w < 900;
+  const start = !docs.length;
+  const scene = $('scene'), insp = $('insp');
+  const sceneOn = !start && !layout.hidden && active?.kind !== 'image' && (layout.sceneDrawer ? layout.drawer === 'scene' : layout.scene);
+  const inspOn = !start && !layout.hidden && (layout.inspDrawer ? layout.drawer === 'insp' : layout.insp);
+  scene.hidden = !sceneOn;
+  insp.hidden = !inspOn;
+  scene.classList.toggle('drawer', layout.sceneDrawer);
+  insp.classList.toggle('drawer', layout.inspDrawer);
+  // drawers float inside the viewport area
+  const vp = $('vp');
+  if (layout.sceneDrawer && scene.parentElement !== vp) vp.appendChild(scene);
+  if (!layout.sceneDrawer && scene.parentElement !== $('mid')) $('mid').prepend(scene);
+  if (layout.inspDrawer && insp.parentElement !== vp) vp.appendChild(insp);
+  if (!layout.inspDrawer && insp.parentElement !== $('mid')) $('mid').appendChild(insp);
+  $('app').classList.toggle('rdrawer-open', layout.inspDrawer && inspOn);
+  insp.classList.toggle('narrow', insp.getBoundingClientRect().width < 270);
+  $('btn-scene').classList.toggle('on', sceneOn);
+  $('btn-insp').classList.toggle('on', inspOn);
+  ($('btn-scene') as HTMLButtonElement).disabled = start || active?.kind === 'image';
+  ($('btn-insp') as HTMLButtonElement).disabled = start;
+}
+function togglePanel(p: 'scene' | 'insp') {
+  layout.hidden = false;
+  const drawerMode = p === 'scene' ? layout.sceneDrawer : layout.inspDrawer;
+  if (drawerMode) layout.drawer = layout.drawer === p ? null : p;
+  else layout[p] = !layout[p];
+  applyLayout();
+  saveLayout();
+}
+$('btn-scene').onclick = () => togglePanel('scene');
+$('btn-insp').onclick = () => togglePanel('insp');
+
+function splitter(id: string, varName: string, min: number, max: number, sign: 1 | -1) {
+  const s = $(id);
+  s.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    s.setPointerCapture(e.pointerId);
+    s.classList.add('drag-on');
+    const w0 = s.parentElement!.getBoundingClientRect().width, x0 = e.clientX;
+    const mv = (ev: PointerEvent) => {
+      const w = Math.max(min, Math.min(max, w0 + sign * (ev.clientX - x0)));
+      document.documentElement.style.setProperty(varName, w + 'px');
+      $('insp').classList.toggle('narrow', $('insp').getBoundingClientRect().width < 270);
+    };
+    const up = () => { s.classList.remove('drag-on'); s.removeEventListener('pointermove', mv); s.removeEventListener('pointerup', up); saveLayout(); fitTabs(); renderHeader(); };
+    s.addEventListener('pointermove', mv);
+    s.addEventListener('pointerup', up);
+  });
+}
+splitter('split-l', '--scene-w', 200, 400, 1);
+splitter('split-r', '--insp-w', 240, 420, -1);
+
+// ------------------------------------------------------------------ viewport states: start, loading, error
+let stateKey = '';
+function renderState() {
+  const box = $('state');
+  const d = active;
+  const key = !docs.length ? 'start:' + recent().length : d && d.status !== 'ready' ? d.status + d.id : '';
+  $('imginfo').hidden = !(d?.kind === 'image' && d.status === 'ready');
+  if (d?.kind === 'image' && d.tex) {
+    const i: any = d.tex.image;
+    ($('imginfo').firstElementChild as HTMLElement).textContent = `${i?.width ?? '?'} × ${i?.height ?? '?'} · tile 1001`;
+  }
+  if (key === stateKey) return;
+  stateKey = key;
+  box.innerHTML = '';
+  if (!docs.length) box.appendChild(startScreen());
+  else if (d?.status === 'loading') box.appendChild(loadingCard(d));
+  else if (d?.status === 'error') box.appendChild(errorCard(d));
+}
+
+function startScreen() {
+  const s = el('div', 'start');
+  const list = recent().slice(0, 5);
+  s.innerHTML = `<div class="dz">${ic('drop')}<div class="big">Drop a model or a texture</div>` +
+    `<div class="sm">or <button class="btn" id="st-open">${ic('open')}Open…</button><span class="kbd">Ctrl+O</span></div>` +
+    `<div class="xs">Drop a model together with its textures to apply them</div></div>` +
+    (list.length ? `<div class="blk"><div class="bh"><span>Recent</span><button class="lnk" id="st-clear">Clear list</button></div><div id="st-recent"></div></div>` : '') +
+    `<div class="blk"><div class="grid2"><div><div class="fh">Formats</div>` +
+    `<div class="fl">glTF · GLB · FBX · OBJ · USD · USDZ · STL · PLY · DAE · 3DS · 3MF · STEP · IGES · BREP · 3DM · splats + Assimp formats</div>` +
+    `<div class="fl muted" style="margin-top:6px">PNG · JPG · WEBP · AVIF · TGA · TIFF · DDS · KTX2 · HDR · EXR</div></div>` +
+    `<div><div class="fh">Keys</div>` + [['U', 'Model ↔ UV'], ['1–8', 'Texture modes'], ['F', 'Frame all'], ['O', 'AO off / SSAO / RTAO'], ['← →', 'Next file in folder'], ['H', 'Hide panels'], ['I', 'Isolate'], ['F1', 'All shortcuts']]
+      .map(([k, t]) => `<div class="kr"><span class="kbd">${k}</span>${t}</div>`).join('') + `</div></div></div>`;
+  (s.querySelector('#st-open') as HTMLElement).onclick = pickOpen;
+  const rc = s.querySelector('#st-recent');
+  if (rc) {
+    for (const r of list) {
+      const can = !!r.path && platform.isDesktop;
+      const b = el('button', 'rc' + (can ? '' : ' x'), ic(IMAGE_EXTS.includes(extOf(r.name)) ? 'image' : 'file3d') +
+        `<div style="flex:1;min-width:0"><div class="n"></div><div class="p m"></div></div><span class="w">${ago(r.t)}</span>`);
+      (b.querySelector('.n') as HTMLElement).textContent = r.name;
+      (b.querySelector('.p') as HTMLElement).textContent = r.path ? r.path.replace(/[\\/][^\\/]*$/, '') : 'drop the file again to open it in the browser';
+      if (can) b.onclick = () => openPath(r.path!);
+      rc.appendChild(b);
+    }
+    (s.querySelector('#st-clear') as HTMLElement).onclick = () => { clearRecent(); stateKey = ''; renderState(); };
+  }
+  return s;
+}
+
+function loadingCard(d: Doc) {
+  const w = el('div');
+  w.appendChild(el('div', 'topline'));
+  const c = el('section', 'card center-card load-card');
+  c.setAttribute('aria-label', 'Loading');
+  c.innerHTML = `<div class="ttl"></div><div class="sub m"></div><div class="pbar"><div></div></div>` +
+    `<div class="stp">${ic('spin', 'spin')}<span>Reading and importing</span><span class="v" id="ld-t">0.0 s</span></div>` +
+    `<div class="stp wait"><span class="dot"></span><span>Preparing the scene</span><span class="v"></span></div>` +
+    `<div style="display:flex;align-items:center;gap:8px;margin-top:12px"><span style="font-size:11px;color:var(--h3d-text-3)">Other tabs stay usable</span>` +
+    `<button class="btn" style="margin-left:auto" id="ld-cancel">Cancel<span class="kbd" style="margin-left:2px">Esc</span></button></div>`;
+  (c.querySelector('.ttl') as HTMLElement).textContent = 'Loading ' + d.name;
+  (c.querySelector('.sub') as HTMLElement).textContent = d.path ? d.path.replace(/[\\/][^\\/]*$/, '') : d.kind === 'image' ? 'texture' : 'model';
+  (c.querySelector('#ld-cancel') as HTMLElement).onclick = () => closeDoc(d);
+  w.appendChild(c);
+  return w;
+}
+
+function errorCard(d: Doc) {
+  const c = el('section', 'card center-card err-card');
+  c.setAttribute('aria-label', 'Error');
+  c.innerHTML = `<div style="display:flex;gap:10px">${ic('err', 'big')}<div style="flex:1;min-width:0"><div class="ttl"></div><div class="msg"></div></div></div>` +
+    `<pre></pre><div class="acts"><button class="btn" data-a="copy">${ic('copy')}Copy details</button><button class="btn" data-a="open">${ic('open')}Open another…</button>` +
+    `<button class="btn" data-a="close" style="margin-left:auto">Close tab<span class="kbd" style="margin-left:2px">Ctrl+W</span></button></div>`;
+  (c.querySelector('.ttl') as HTMLElement).textContent = 'Cannot open ' + d.name;
+  (c.querySelector('.msg') as HTMLElement).textContent = d.error?.message ?? '';
+  (c.querySelector('pre') as HTMLElement).textContent = d.error?.detail ?? '';
+  c.querySelectorAll<HTMLElement>('[data-a]').forEach((b) => (b.onclick = () => {
+    if (b.dataset.a === 'copy') navigator.clipboard.writeText(`${d.path ?? d.name}\n${d.error?.detail ?? ''}`).then(() => toast('Details copied', true));
+    else if (b.dataset.a === 'open') pickOpen();
+    else closeDoc(d);
+  }));
+  return c;
+}
+
+// ------------------------------------------------------------------ help
+function toggleHelp() {
+  const ex = document.getElementById('help');
+  if (ex) { ex.remove(); return; }
+  const c = el('section', 'card center-card help');
+  c.id = 'help';
+  const keys: [string, string][] = [
+    ['Ctrl+O', 'Open file'], ['Ctrl+W', 'Close tab'], ['Ctrl+Tab', 'Next tab'], ['← → PgUp PgDn', 'Previous / next file in folder'],
+    ['M / U', 'Model / UV view'], ['1–8', 'Texture modes'], ['Shift+Z', 'See-through wireframe'], ['W', 'Wireframe on model'],
+    ['V', 'Faces in UV view'], ['N', 'Pixelated texture filtering'], ['O', 'AO off / SSAO / RTAO'], ['G', 'Floor grid'],
+    ['F / Home', 'Frame all'], ['Numpad 1 3 7', 'Front / right / top (Ctrl: opposite)'], ['Numpad .', 'Frame selection'], ['I / Shift+I', 'Isolate / show all'],
+    ['Esc', 'Deselect, close menu'], ['H', 'Hide panels'], ['Ctrl+F', 'Filter objects'], ['Space', 'Play / pause'],
+    [', .', 'Previous / next frame'], ['Shift+, Shift+.', 'First / last frame'], ['L', 'Loop animation'], ['Ctrl+= Ctrl+− Ctrl+0', 'UI scale'],
+    ['LMB / MMB', 'Orbit'], ['Shift+MMB', 'Pan'], ['Wheel / Ctrl+MMB', 'Zoom'], ['F1', 'This list'],
+  ];
+  c.innerHTML = `<h3>Keyboard shortcuts<button class="b" ${tipAttr('Close', 'Esc')}>${ic('x')}</button></h3><div class="cols">` +
+    keys.map(([k, t]) => `<div class="kr"><span class="kbd">${esc(k)}</span>${esc(t)}</div>`).join('') + '</div>';
+  (c.querySelector('h3 .b') as HTMLElement).onclick = () => c.remove();
+  $('vp').appendChild(c);
+}
+$('btn-help').onclick = toggleHelp;
+
+// ------------------------------------------------------------------ status bar
+function renderStatus() {
+  const d = active, l = viewer.loaded;
+  $('st-hover').innerHTML = hover.text() || (viewer.playing ? `<span class="k3">Playing</span> ${esc(viewer.action?.getClip().name ?? '')}` : '');
+  let stats = '', file = '', units = '';
+  if (l && d) {
+    let tris = 0;
+    const mats = new Set<THREE.Material>(), texs = new Set<THREE.Texture>();
+    for (const m of viewer.meshes) {
+      const g = m.geometry;
+      tris += (g.getIndex()?.count ?? g.getAttribute('position').count) / 3;
+      for (const mat of Array.isArray(m.material) ? m.material : [m.material]) {
+        mats.add(mat);
+        for (const k in mat) { const t = (mat as any)[k]; if (t?.isTexture) texs.add(t); }
+      }
+    }
+    stats = `${fmtInt(viewer.meshes.length)} objects · ${fmtInt(tris)} tris · ${mats.size} materials · ${texs.size} textures`;
+    units = ({ 1: 'm', 0.01: 'cm', 0.001: 'mm', 0.0254: 'in' } as Record<number, string>)[viewer.units] ?? '';
+  }
+  if (d?.status === 'ready') file = [extOf(d.name).toUpperCase(), d.size ? fmtBytes(d.size) : '', d.loadTime !== undefined ? d.loadTime.toFixed(2) + ' s' : ''].filter(Boolean).join(' · ');
+  if (d?.kind === 'image' && d.tex) { const i: any = d.tex.image; stats = `${i?.width ?? '?'} × ${i?.height ?? '?'}`; }
+  const set = (id: string, txt: string, sep: string) => { $(id).textContent = txt; $(id).hidden = !txt; $(sep).hidden = !txt; };
+  set('st-stats', stats, 'st-v1');
+  set('st-file', file, 'st-v2');
+  set('st-units', units, 'st-v3');
+  // drop right-side items when the bar is too narrow: units, then file, then stats
+  const st = $('status');
+  for (const [id, sep] of [['st-units', 'st-v3'], ['st-file', 'st-v2'], ['st-stats', 'st-v1']]) {
+    if (st.scrollWidth <= st.clientWidth + 1) break;
+    $(id).hidden = true; $(sep).hidden = true;
+  }
+}
+function renderFocus() {
+  const f = $('st-focus');
+  const a = document.activeElement as HTMLElement | null;
+  const typing = a && a.tagName === 'INPUT' && (a as HTMLInputElement).type === 'text';
+  f.className = 'foc' + (typing ? ' t' : '');
+  f.innerHTML = ic('kbd') + `<span>${typing ? 'Typing in Filter · Esc' : 'Viewport'}</span>`;
+  f.title = typing ? 'Keys go to the text field. Esc or a click in the viewport returns them.' : 'Single-key shortcuts go to the viewport';
+}
+document.addEventListener('focusin', renderFocus);
+document.addEventListener('focusout', () => setTimeout(renderFocus, 0));
+
+// ------------------------------------------------------------------ focus rule: controls never keep keyboard focus
+document.addEventListener('mousedown', (e) => {
+  const t = e.target as HTMLElement;
+  if (t.closest('button, .mi, .opt, .tab, .itab')) e.preventDefault();
+}, true);
+document.addEventListener('pointerdown', (e) => {
+  if ((e.target as HTMLElement).classList?.contains('rng')) ui.sliding = true;
+  else if ((e.target as HTMLElement) === viewer.renderer.domElement) {
+    const a = document.activeElement as HTMLElement | null;
+    if (a && a !== document.body) a.blur();
+  }
+}, true);
+document.addEventListener('pointerup', () => {
+  const a = document.activeElement as HTMLElement | null;
+  if (a?.classList.contains('rng')) a.blur();
+  if (ui.sliding) { ui.sliding = false; }
+}, true);
+
+// ------------------------------------------------------------------ scene panel header
+const filter = $<HTMLInputElement>('filter');
+filter.oninput = () => tree.setFilter(filter.value);
+filter.onkeydown = (e) => {
+  if (e.key === 'Escape') { filter.value = ''; tree.setFilter(''); filter.blur(); e.stopPropagation(); }
+  if (e.key === 'Enter') filter.blur();
+};
+$('btn-isolate').onclick = () => tree.isolateSelected();
+$('btn-showall').onclick = () => tree.showAll();
+$('btn-collapse').onclick = () => tree.collapseAll();
+
+// ------------------------------------------------------------------ window buttons (desktop: no native frame)
+if (platform.win) {
+  for (const id of ['wc-sep', 'wc-min', 'wc-max', 'wc-close']) $(id).hidden = false;
+  $('wc-min').onclick = () => platform.win!.minimize();
+  $('wc-max').onclick = () => platform.win!.toggleMaximize();
+  $('wc-close').onclick = () => { saveActive(); platform.win!.close(); };
+  platform.win.onResize((max) => {
+    $('wc-max').innerHTML = ic(max ? 'restore' : 'max');
+    $('wc-max').setAttribute('aria-label', max ? 'Restore' : 'Maximize');
+  });
+  $('drag').addEventListener('dblclick', () => platform.win!.toggleMaximize());
+}
+
+// ------------------------------------------------------------------ UI scale (Ctrl+= / Ctrl+- / Ctrl+0)
+let zoom = +(localStorage.getItem('h3.zoom') ?? 1) || 1;
+function applyZoom(k: number) {
+  if (!platform.setZoom) return;
+  const cap = Math.min(2, screen.availWidth / 640, screen.availHeight / 400);
+  zoom = Math.round(Math.max(0.8, Math.min(cap, k)) * 10) / 10;
+  platform.setZoom(zoom);
+  localStorage.setItem('h3.zoom', String(zoom));
+  toast(`UI scale ${Math.round(zoom * 100)} %`, true);
+}
+if (platform.setZoom && zoom !== 1) platform.setZoom(zoom);
+
+// ------------------------------------------------------------------ refresh
+function refreshPanels() {
+  renderHeader();
+  renderInspector();
+  renderLegends();
+  renderStatus();
+}
+let lastLoaded: unknown = null;
+function refresh() {
+  applyLayout();
+  renderState();
+  if (viewer.loaded !== lastLoaded) { lastLoaded = viewer.loaded; renderAnimBar(); }
+  $('nav').hidden = !ui.gizmo || viewer.view === 'uv' || !viewer.loaded;
+  refreshPanels();
+  renderAnimBar();
+}
+let refreshQueued = false;
+viewer.onChange = () => {
+  // many setters call onChange in a row: refresh once per frame
+  if (refreshQueued) return;
+  refreshQueued = true;
+  requestAnimationFrame(() => { refreshQueued = false; refresh(); renderTabs(); });
+};
+
+window.addEventListener('resize', () => { applyLayout(); fitTabs(); refreshPanels(); paintTicks(); });
+new ResizeObserver(() => { renderHeader(); renderLegends(); paintTicks(); }).observe($('vp'));
+
+initNav(() => saveActive());
+initHover(() => renderStatus());
+
+function frameLoop() {
+  if (viewer.loaded && viewer.view === 'model' && ui.gizmo) paintGizmo();
+  updateAO();
+  updateAnimBar();
+  if (active?.status === 'loading') {
+    const t = document.getElementById('ld-t');
+    if (t) t.textContent = ((performance.now() - active.t0) / 1000).toFixed(1) + ' s';
+  }
+  requestAnimationFrame(frameLoop);
+}
+frameLoop();
 
 // click (without dragging) in the viewport: select the mesh under the cursor, or deselect on empty space
 {
   const cv = viewer.renderer.domElement;
   let down: { x: number; y: number } | null = null;
-  cv.addEventListener('pointerdown', (e) => { down = e.button === 0 ? { x: e.clientX, y: e.clientY } : null; });
+  cv.addEventListener('pointerdown', (e) => {
+    down = e.button === 0 ? { x: e.clientX, y: e.clientY } : null;
+    if (layout.drawer) { layout.drawer = null; applyLayout(); }
+  });
   cv.addEventListener('pointerup', (e) => {
     if (!down || e.button !== 0 || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 4) return;
     down = null;
+    if (!viewer.loaded) return;
     const r = cv.getBoundingClientRect();
     const ndc = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
     const hit = viewer.pick(ndc);
     tree.select(hit ? hit.mesh : null, true);
   });
 }
-chkMeasure.onchange = () => { if (!chkMeasure.checked) measure.hidden = true; };
-
-// ------------------------------------------------------------------ panels refresh
-function renderStats() {
-  const s = viewer.stats;
-  const el = $('uv-stats');
-  if (!s || !s.total.tris) { el.textContent = viewer.loaded ? 'No UV coordinates' : ''; return; }
-  const u = viewer.units, res = viewer.texRes;
-  const line = (st: typeof s.total) => {
-    const perM = st.ratio / u;
-    return `${fmt(perM * res)} px/m · 1 tile = ${fmt(1 / perM)} m`;
-  };
-  const tiles = [...s.total.tiles].sort();
-  let txt = `<b>Average density</b>\n${line(s.total)}\nmedian ${fmt((s.median / u) * res)} px/m\n` +
-    `UDIM: ${tiles.length > 6 ? tiles.slice(0, 6).join(', ') + '…' : tiles.join(', ') || '-'}\n`;
-  if (s.meshes.length > 1) {
-    txt += '\n<b>Per object</b>\n';
-    for (const m of s.meshes.slice(0, 30)) txt += `${m.name.slice(0, 18).padEnd(18)} ${fmt((m.ratio / u) * res)}\n`;
-  }
-  el.innerHTML = txt;
-}
-
-function renderInfo() {
-  const el = $('info');
-  const l = viewer.loaded;
-  if (!l) { el.textContent = ''; return; }
-  let tris = 0, verts = 0;
-  const mats = new Set<THREE.Material>(), texs = new Set<THREE.Texture>();
-  let bones = 0;
-  for (const m of viewer.meshes) {
-    const g = m.geometry;
-    verts += g.getAttribute('position').count;
-    tris += (g.getIndex()?.count ?? g.getAttribute('position').count) / 3;
-    for (const mat of Array.isArray(m.material) ? m.material : [m.material]) {
-      mats.add(mat);
-      for (const k in mat) { const v = (mat as any)[k]; if (v?.isTexture) texs.add(v); }
-    }
-    if ((m as THREE.SkinnedMesh).isSkinnedMesh) bones = Math.max(bones, (m as THREE.SkinnedMesh).skeleton.bones.length);
-  }
-  const size = viewer.bounds().getSize(new THREE.Vector3());
-  el.textContent =
-    `Objects    ${fmtInt(viewer.meshes.length)}\nTriangles  ${fmtInt(Math.round(tris))}\nVertices   ${fmtInt(verts)}\n` +
-    `Materials  ${mats.size}\nTextures   ${texs.size}\n` + (bones ? `Bones      ${bones}\n` : '') +
-    `Clips      ${l.clips.length}\nUV sets    ${viewer.uvChannels.length}\n` +
-    `Size       ${fmt(size.x)} × ${fmt(size.y)} × ${fmt(size.z)}`;
-  if (l.missing.length) {
-    const w = document.createElement('div');
-    w.className = 'warn';
-    w.textContent = `\nMissing textures (${l.missing.length}):\n` + l.missing.slice(0, 20).join('\n') + (l.missing.length > 20 ? '\n…' : '');
-    el.appendChild(w);
-  }
-}
-
-function renderInspect() {
-  const s = viewer.issueStats;
-  const el = $('insp-stats');
-  if (!s) { el.textContent = ''; return; }
-  const pct = (n: number) => (s.tris ? ((100 * n) / s.tris).toFixed(1) : '0') + '%';
-  el.textContent =
-    `Seam edges     ${fmtInt(s.seamEdges)}\nOpen borders   ${fmtInt(s.borderEdges)}\n` +
-    `Overlapping    ${fmtInt(s.overlapped)} tris (${pct(s.overlapped)})\nFlipped        ${fmtInt(s.flipped)} tris (${pct(s.flipped)})`;
-}
-
-let lastLoaded: unknown = null;
-viewer.onChange = () => {
-  segOn('seg-view', 'view', viewer.view);
-  segOn('seg-shade', 'shade', viewer.wireDisplay ? 'wire' : 'solid');
-  $('nav').classList.toggle('hidden', !viewer.showGizmo);
-  $('nav-gizmo').classList.toggle('hidden', viewer.view === 'uv');
-  segOn('seg-tex', 'tex', String(viewer.texMode));
-  segOn('seg-ao', 'ao', viewer.aoMode);
-  // Texture on model: show only the settings of the current mode
-  const tm = viewer.texMode;
-  const showRow = (id: string, on: boolean) => { $(id).hidden = !on; };
-  showRow('row-matview', tm === TexMode.Material);
-  showRow('row-nearest', tm === TexMode.Material || tm === TexMode.User);
-  showRow('row-checker', tm === TexMode.Checker || tm === TexMode.Udim);
-  showRow('row-channels', tm === TexMode.User);
-  showRow('btn-tex', tm === TexMode.User);
-  showRow('row-texinfo', tm === TexMode.User && !!viewer.userTex);
-  showRow('row-normflip', tm === TexMode.Material);
-  showRow('mat-maps', tm === TexMode.Material);
-  if (tm === TexMode.Material) renderMatMaps();
-  const hints: Record<number, string> = {
-    [TexMode.Gradient]: 'U → red, V → green, tile number in the middle of each tile.',
-    [TexMode.Density]: 'Texel density vs. the median: blue = lower, red = higher.',
-    [TexMode.Clay]: 'Plain clay material to judge the shape.',
-    [TexMode.Distortion]: 'Angle/shape distortion of the UVs: blue = none, red = 2.8× stretch or more.',
-    [TexMode.Udim]: 'One color per UDIM tile, tile number in the middle.',
-  };
-  $('tex-hint').textContent = hints[tm] ?? '';
-  showRow('tex-hint', !!hints[tm]);
-  $('anim').hidden = !viewer.loaded?.clips.length;
-  animPlay.textContent = viewer.playing ? '❚❚' : '▶';
-  if (viewer.loaded !== lastLoaded) {
-    lastLoaded = viewer.loaded;
-    uvSel.innerHTML = (viewer.uvChannels.length ? viewer.uvChannels : ['uv']).map((n, i) => `<option value="${n}">UV ${i} (${n})</option>`).join('');
-    animClip.innerHTML = (viewer.loaded?.clips ?? []).map((c, i) => `<option value="${i}">${c.name || 'Clip ' + (i + 1)}</option>`).join('');
-    renderInfo();
-  }
-  uvSel.value = viewer.uvChannel;
-  const t: any = viewer.userTex;
-  $('tex-info').textContent = t ? `${t.name} · ${t.image?.width ?? '?'}×${t.image?.height ?? '?'}` : '';
-  renderStats();
-  renderInspect();
-  if (viewer.loaded) renderInfo();
-};
-viewer.onChange();
 
 // ------------------------------------------------------------------ hotkeys
+const AO_MODES = ['off', 'ssao', 'rt'] as const;
 window.addEventListener('keydown', (e) => {
-  if ((e.target as HTMLElement).tagName === 'INPUT' && (e.target as HTMLInputElement).type !== 'range') return;
-  if (e.ctrlKey && e.key.toLowerCase() === 'o') { e.preventDefault(); $('btn-open').click(); return; }
+  const tgt = e.target as HTMLElement;
+  if (tgt.tagName === 'INPUT' && (tgt as HTMLInputElement).type === 'text') return;
+  const k = e.key.toLowerCase();
+  if (e.ctrlKey && k === 'o') { e.preventDefault(); pickOpen(); return; }
   if (e.ctrlKey && e.key === 'Tab') { e.preventDefault(); cycleTab(e.shiftKey ? -1 : 1); return; }
-  if (e.ctrlKey && e.key.toLowerCase() === 'w') { e.preventDefault(); if (active) closeDoc(active); return; }
-  if (e.key === 'Escape') {
-    if (!slotMenu.hidden || !recentMenu.hidden) { slotMenu.hidden = true; recentMenu.hidden = true; }
-    else tree.select(null);
+  if (e.ctrlKey && k === 'w') { e.preventDefault(); if (active) closeDoc(active); return; }
+  if (e.ctrlKey && k === 'f') {
+    e.preventDefault();
+    if (layout.sceneDrawer) { layout.drawer = 'scene'; } else layout.scene = true;
+    layout.hidden = false;
+    applyLayout();
+    filter.focus();
+    filter.select();
     return;
   }
-  // Blender numpad views: 1 front, 3 right, 7 top (Ctrl = opposite side), . frame selection
+  if (e.ctrlKey && platform.setZoom && (e.key === '=' || e.key === '+' || e.key === '-' || e.key === '0')) {
+    e.preventDefault();
+    applyZoom(e.key === '0' ? 1 : zoom + (e.key === '-' ? -0.1 : 0.1));
+    return;
+  }
+  if (e.key === 'F1') { e.preventDefault(); toggleHelp(); return; }
+  if (e.key === 'Escape') {
+    if (closeMenu()) return;
+    const help = document.getElementById('help');
+    if (help) { help.remove(); return; }
+    if (active?.status === 'loading') { closeDoc(active); return; }
+    if (layout.drawer) { layout.drawer = null; applyLayout(); return; }
+    tree.select(null);
+    return;
+  }
+  if (menuOpen()) return;
   const np: Record<string, [number, number, number]> = { Numpad1: [0, 0, 1], Numpad3: [1, 0, 0], Numpad7: [0, 1, 0] };
   if (np[e.code]) {
     const d = np[e.code], s = e.ctrlKey ? -1 : 1;
@@ -690,24 +847,24 @@ window.addEventListener('keydown', (e) => {
   }
   if (e.code === 'NumpadDecimal') { if (viewer.selObject) viewer.frameObject(viewer.selObject); else viewer.frame(); e.preventDefault(); return; }
   if (e.ctrlKey || e.altKey || e.metaKey) return;
-  const k = e.key.toLowerCase();
+  if (e.code === 'Comma') { if (e.shiftKey) anim.first(); else anim.prev(); e.preventDefault(); return; }
+  if (e.code === 'Period') { if (e.shiftKey) anim.last(); else anim.next(); e.preventDefault(); return; }
   if (k === 'z' && e.shiftKey) { viewer.setWireDisplay(!viewer.wireDisplay); e.preventDefault(); return; }
   if (e.key === 'Home') { viewer.frame(); e.preventDefault(); return; }
   if (k === 'u') setView(viewer.view === 'uv' ? 'model' : 'uv');
   else if (k === 'm') setView('model');
-  else if (k === 'n') { chkNearest.checked = !chkNearest.checked; viewer.setNearest(chkNearest.checked); }
-  else if (k === 'o') {
-    setAO(AO_MODES[(AO_MODES.indexOf(viewer.aoMode) + 1) % AO_MODES.length]);
-  }
-  else if (k === 'v') { chkFaces.checked = !chkFaces.checked; viewer.setUVFaces(chkFaces.checked); }
+  else if (k === 'n') app.setNearest(!viewer.nearest);
+  else if (k === 'o') setAO(AO_MODES[(AO_MODES.indexOf(viewer.aoMode) + 1) % AO_MODES.length]);
+  else if (k === 'v') { viewer.setUVFaces(!viewer.uvFaces); refresh(); }
   else if (k === 'f') viewer.frame();
-  else if (k === 'w') { chkWire.checked = !chkWire.checked; viewer.setWire(chkWire.checked, chkWireUV.checked); }
-  else if (k === 'g') { chkGrid.checked = !chkGrid.checked; viewer.setShowGrid(chkGrid.checked); }
-  else if (k === 'h') $('app').classList.toggle('full');
+  else if (k === 'w') { viewer.setWire(!viewer.wireOnModel, viewer.wireInUV); refresh(); }
+  else if (k === 'g') app.setGrid(!ui.grid);
+  else if (k === 'l') { if (viewer.action) viewer.setLoop(!viewer.loop); }
+  else if (k === 'h') { layout.hidden = !layout.hidden; if (layout.hidden) layout.drawer = null; applyLayout(); $('legs').hidden = layout.hidden; }
   else if (k === 'i') { if (e.shiftKey) tree.showAll(); else tree.isolateSelected(); }
   else if (k === ' ') { e.preventDefault(); viewer.togglePlay(); }
   else if (k >= '1' && k <= '8') {
-    const m = +k - 1;
+    const m = MODES[+k - 1][0];
     if (m === TexMode.User && !viewer.userTex) return;
     setTexMode(m);
   } else if (k === 'arrowright' || k === 'pagedown') step(1);
@@ -717,6 +874,9 @@ window.addEventListener('keydown', (e) => {
 });
 
 // ------------------------------------------------------------------ startup
+renderFocus();
+renderTabs();
+refresh();
 platform.onOpenFile?.((p) => openPath(p));
 platform.initialFile?.().then((p) => { if (p) openPath(p); });
 const qs = new URLSearchParams(location.search).get('model');

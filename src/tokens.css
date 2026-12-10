@@ -1,0 +1,77 @@
+/* Hyper3DViewer design tokens. Dark only. Same family as Hyper Texture Viewer.
+   All sizes are CSS px; Windows display scaling and the app's UI scale (WebView zoom) apply on top. */
+:root {
+  /* surfaces */
+  --h3d-viewport: #1b1b1b;            /* WebGL clear colour, active tab */
+  --h3d-bar: #252525;                 /* top bar, side panels, status bar */
+  --h3d-field: #1e1e1e;               /* text and number fields */
+  --h3d-control: #323232;             /* dropdowns, framed buttons */
+  --h3d-control-hover: #3c3c3c;       /* hover row, hover button */
+  --h3d-popup: #2c2c2c;               /* menus, tooltips */
+  --h3d-overlay: rgba(37, 37, 37, .90); /* viewport header groups, legends, cards */
+  --h3d-drawer: rgba(37, 37, 37, .97);  /* side panel shown as a drawer */
+  --h3d-border: #363636;
+  --h3d-border-strong: #474747;       /* control outlines, slider track */
+
+  /* text */
+  --h3d-text: #e8e8e8;
+  --h3d-text-2: #b4b4b4;              /* icons at rest, secondary values */
+  --h3d-text-3: #969696;              /* labels, hints (>= 4.5:1 on bar) */
+
+  /* accent */
+  --h3d-accent: #4a8cff;              /* slider fill, focus ring, progress, playhead */
+  --h3d-accent-fill: #2f6fdb;         /* selected segment, highlighted menu row (white text) */
+  --h3d-accent-text: #8ab6ff;         /* icon of an active toggle */
+  --h3d-accent-tint: rgba(74, 140, 255, .16); /* background of an active toggle */
+
+  /* selection: cyan means selection and nothing else */
+  --h3d-select: #35d0ff;
+  --h3d-select-tint: rgba(53, 208, 255, .13);
+
+  /* status */
+  --h3d-ok: #5cc87a;
+  --h3d-warn: #e6a92e;
+  --h3d-error: #ff7b72;
+
+  /* diagnostics (viewport overlays) */
+  --h3d-seam: #ffd23f;
+  --h3d-border-open: #ff4fd8;
+  --h3d-overlap: #ff4b3e;
+  --h3d-flipped: #4682ff;
+  --h3d-normal: #5cd16a;
+  --h3d-tangent: #ff9a3d;
+  --h3d-axis-x: #e0504a;
+  --h3d-axis-y: #86c23e;
+  --h3d-axis-z: #4a8cff;
+  --h3d-bone: #e8e8e8;
+  /* density: log2(density / median) from -1 to +1 */
+  --h3d-ramp-density: linear-gradient(90deg, #3d6dff 0%, #8fb0ff 25%, #ececec 50%, #ff9a8c 75%, #ff4b3e 100%);
+  /* distortion: stretch 1.0x .. 2.8x and above */
+  --h3d-ramp-distortion: linear-gradient(90deg, #3d6dff 0%, #33c3b0 33.3%, #ffd23f 66.6%, #ff4b3e 100%);
+
+  /* type */
+  --h3d-font: Inter, "Segoe UI", system-ui, sans-serif;
+  --h3d-font-mono: "JetBrains Mono", Consolas, ui-monospace, monospace; /* tabular figures */
+  --h3d-fs-body: 13px;   /* line 16 */
+  --h3d-fs-control: 12px;/* line 16 */
+  --h3d-fs-label: 11px;  /* line 14, never smaller than 11 */
+
+  /* sizes */
+  --h3d-topbar-h: 32px;
+  --h3d-statusbar-h: 24px;
+  --h3d-tab-min: 96px;
+  --h3d-tab-max: 220px;
+  --h3d-drag-min: 48px;          /* empty top bar kept for window dragging */
+  --h3d-scene-w: 256px;          /* splitter 200-400 */
+  --h3d-inspector-w: 288px;      /* splitter 240-420; drawer width */
+  --h3d-viewport-min: 600px;     /* panels dock only while the viewport keeps this */
+  --h3d-header-h: 30px;          /* viewport header groups, inset 8 */
+  --h3d-icon-button: 24px;       /* icon 16; minimum hit target at any scale */
+  --h3d-control-h: 22px;
+  --h3d-row-h: 22px;             /* tree rows, key/value rows */
+  --h3d-option-h: 24px;
+  --h3d-slot-h: 40px;            /* texture slot row, thumbnail 32 */
+  --h3d-legend-w: 292px;         /* inset 12 */
+  --h3d-radius-control: 3px;
+  --h3d-radius-panel: 4px;
+}

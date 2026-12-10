@@ -16,6 +16,7 @@ export const U = {
   uChannel: { value: 0 }, // 0 rgb, 1 r, 2 g, 3 b, 4 a
   uLabels: { value: null as THREE.Texture | null },
   uDensRef: { value: 1 },
+  uDistMax: { value: 2.8 }, // distortion ramp: red at this stretch
   uWireColor: { value: new THREE.Color(0x111111) },
   uWireOpacity: { value: 1 },
   uMatView: { value: 0 },
@@ -127,6 +128,7 @@ uniform sampler2D uUserTex;
 uniform sampler2D uLabels;
 uniform int uChannel;
 uniform float uDensRef;
+uniform float uDistMax;
 uniform float uMorph;
 uniform int uMatView;
 uniform int uNormFlipY;
@@ -152,6 +154,20 @@ vec4 h3label( vec2 uv, vec2 box ) {
   vec2 l = ( fract( uv ) - 0.5 ) / box + 0.5;
   if ( any( lessThan( l, vec2( 0.0 ) ) ) || any( greaterThan( l, vec2( 1.0 ) ) ) ) return vec4( 0.0 );
   return texture2D( uLabels, ( tile + l ) / 10.0 );
+}
+// design ramps (tokens.css): density blue - white - red, distortion blue - teal - yellow - red
+vec3 h3ramp4( float t, vec3 a, vec3 b, vec3 c, vec3 d, vec3 e ) {
+  t = clamp( t, 0.0, 1.0 ) * 4.0;
+  if ( t < 1.0 ) return mix( a, b, t );
+  if ( t < 2.0 ) return mix( b, c, t - 1.0 );
+  if ( t < 3.0 ) return mix( c, d, t - 2.0 );
+  return mix( d, e, t - 3.0 );
+}
+vec3 h3ramp3( float t, vec3 a, vec3 b, vec3 c, vec3 d ) {
+  t = clamp( t, 0.0, 1.0 ) * 3.0;
+  if ( t < 1.0 ) return mix( a, b, t );
+  if ( t < 2.0 ) return mix( b, c, t - 1.0 );
+  return mix( c, d, t - 2.0 );
 }
 vec3 h3heat( float t ) { // t in -1..1, blue -> green -> red
   t = clamp( t * 0.5 + 0.5, 0.0, 1.0 );
@@ -193,12 +209,12 @@ vec3 h3tex( vec2 uv, inout float alpha ) {
     return h3lin( col );
   }
   if ( uTexMode == 4 ) { // texel density heatmap
-    float r = log2( max( vDens, 1e-8 ) / uDensRef );
-    return h3lin( h3heat( r / 2.0 ) );
+    float r = log2( max( vDens, 1e-8 ) / uDensRef ); // -1 = half the median, +1 = twice
+    return h3lin( h3ramp4( r * 0.5 + 0.5, vec3( 0.239, 0.427, 1.0 ), vec3( 0.561, 0.69, 1.0 ), vec3( 0.925 ), vec3( 1.0, 0.604, 0.549 ), vec3( 1.0, 0.294, 0.243 ) ) );
   }
   if ( uTexMode == 7 ) { // angular distortion: ratio of the UV map's singular values
-    float t = clamp( log2( max( vStretch, 1.0 ) ) / 1.5, 0.0, 1.0 ); // 1 = conformal, 2.8x = max
-    vec3 col = h3heat( t * 2.0 - 1.0 );
+    float t = ( max( vStretch, 1.0 ) - 1.0 ) / max( uDistMax - 1.0, 0.01 ); // 1 = conformal, uDistMax = red
+    vec3 col = h3ramp3( t, vec3( 0.239, 0.427, 1.0 ), vec3( 0.2, 0.765, 0.69 ), vec3( 1.0, 0.824, 0.247 ), vec3( 1.0, 0.294, 0.243 ) );
     col = mix( col, vec3( 0.0 ), 0.5 * h3grid( uv, 1.0, 0.5 ) );
     return h3lin( col );
   }

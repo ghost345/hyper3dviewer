@@ -63,6 +63,9 @@ export interface MeshUVStats {
   tris: number;
   outside: boolean; // any UV outside 0..1
   tiles: Set<number>; // UDIM ids touched
+  over2: number; // triangles stretched 2x or more
+  worst: number; // largest triangle stretch
+  mesh?: THREE.Mesh;
 }
 
 const pa = new THREE.Vector3(), pb = new THREE.Vector3(), pc = new THREE.Vector3();
@@ -107,7 +110,7 @@ function triStretch(wa: number, du1: number, dv1: number, du2: number, dv2: numb
 export function computeUVStats(meshes: THREE.Mesh[]): { meshes: MeshUVStats[]; median: number; total: MeshUVStats } {
   const all: MeshUVStats[] = [];
   const samples: { r: number; w: number }[] = [];
-  const total: MeshUVStats = { name: 'Total', worldArea: 0, uvArea: 0, ratio: 0, tris: 0, outside: false, tiles: new Set() };
+  const total: MeshUVStats = { name: 'Total', worldArea: 0, uvArea: 0, ratio: 0, tris: 0, outside: false, tiles: new Set(), over2: 0, worst: 1 };
   for (const m of meshes) {
     const g = m.geometry;
     const pos = g.getAttribute('position');
@@ -118,7 +121,7 @@ export function computeUVStats(meshes: THREE.Mesh[]): { meshes: MeshUVStats[]; m
     const dens = new Float32Array(pos.count);
     const wsum = new Float32Array(pos.count);
     const str = new Float32Array(pos.count);
-    const s: MeshUVStats = { name: m.name || '(mesh)', worldArea: 0, uvArea: 0, ratio: 0, tris: 0, outside: false, tiles: new Set() };
+    const s: MeshUVStats = { name: m.name || '(mesh)', worldArea: 0, uvArea: 0, ratio: 0, tris: 0, outside: false, tiles: new Set(), over2: 0, worst: 1, mesh: m };
     forEachTri(g, (a, b, c) => {
       pa.fromBufferAttribute(pos, a).applyMatrix4(mw);
       pb.fromBufferAttribute(pos, b).applyMatrix4(mw);
@@ -136,6 +139,8 @@ export function computeUVStats(meshes: THREE.Mesh[]): { meshes: MeshUVStats[]; m
         const r = Math.sqrt(ua / wa);
         samples.push({ r, w: wa });
         const st = triStretch(wa, u1 - u0, v1 - v0, u2 - u0, v2 - v0);
+        if (st >= 2) s.over2++;
+        if (st > s.worst) s.worst = st;
         for (const i of [a, b, c]) { dens[i] += r * wa; wsum[i] += wa; str[i] += st * wa; }
       }
     });
@@ -150,6 +155,8 @@ export function computeUVStats(meshes: THREE.Mesh[]): { meshes: MeshUVStats[]; m
     total.worldArea += s.worldArea;
     total.uvArea += s.uvArea;
     total.tris += s.tris;
+    total.over2 += s.over2;
+    total.worst = Math.max(total.worst, s.worst);
     total.outside ||= s.outside;
     s.tiles.forEach((t) => total.tiles.add(t));
   }

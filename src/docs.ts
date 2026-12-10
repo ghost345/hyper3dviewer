@@ -1,3 +1,4 @@
+import type * as THREE from 'three';
 import type { Loaded, Source } from './loaders';
 import type { CameraState, ViewMode } from './viewer';
 
@@ -8,7 +9,14 @@ export interface Doc {
   key: string; // full path on desktop, file name in the browser
   path: string | null;
   src: Source;
-  loaded: Loaded;
+  kind: 'model' | 'image';
+  status: 'loading' | 'ready' | 'error';
+  loaded: Loaded | null; // model tabs, once loaded
+  tex?: THREE.Texture; // image tabs
+  error?: { message: string; detail: string };
+  t0: number; // load start, ms
+  loadTime?: number; // seconds
+  size?: number; // bytes, when known
   state?: DocState;
 }
 

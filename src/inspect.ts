@@ -47,8 +47,8 @@ export interface MeshInspection {
   flags: Uint8Array;
 }
 
-const seamMat = new THREE.LineBasicMaterial({ color: 0xffd400, transparent: true, depthWrite: false, toneMapped: false });
-const borderMat = new THREE.LineBasicMaterial({ color: 0xff3df0, transparent: true, depthWrite: false, toneMapped: false });
+const seamMat = new THREE.LineBasicMaterial({ color: 0xffd23f, transparent: true, depthWrite: false, toneMapped: false });
+const borderMat = new THREE.LineBasicMaterial({ color: 0xff4fd8, transparent: true, depthWrite: false, toneMapped: false });
 patchMaterial(seamMat, { mode: 'overlay' });
 patchMaterial(borderMat, { mode: 'overlay' });
 const issueMat = new THREE.MeshBasicMaterial({
@@ -57,7 +57,7 @@ const issueMat = new THREE.MeshBasicMaterial({
 });
 patchMaterial(issueMat, { mode: 'overlay' });
 
-export const ISSUE_COLORS = { flipped: new THREE.Color(0x3d7bff), overlap: new THREE.Color(0xff2a2a), both: new THREE.Color(0xffa000) };
+export const ISSUE_COLORS = { flipped: new THREE.Color(0x4682ff), overlap: new THREE.Color(0xff4b3e), both: new THREE.Color(0xffa000) };
 
 export function inspectMesh(mesh: THREE.Mesh): MeshInspection {
   const g = mesh.geometry;

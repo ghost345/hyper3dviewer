@@ -11,6 +11,11 @@ export interface Platform {
   initialFile?(): Promise<string | null>;
   onDrop?(cb: (paths: string[], hovering: boolean, pos?: { x: number; y: number }) => void): void;
   onOpenFile?(cb: (path: string) => void): void;
+  /** Custom title bar (the desktop window has no native frame). */
+  win?: { minimize(): void; toggleMaximize(): void; close(): void; onResize(cb: (maximized: boolean) => void): void };
+  /** UI scale as WebView zoom (1 = 100 %). */
+  setZoom?(k: number): void;
+  fileSize?(path: string): Promise<number | null>;
 }
 
 const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -42,6 +47,22 @@ function tauriPlatform(): Platform {
     async initialFile() {
       const { invoke } = await core;
       return invoke<string | null>('initial_file');
+    },
+    win: {
+      minimize: () => import('@tauri-apps/api/window').then(({ getCurrentWindow }) => getCurrentWindow().minimize()),
+      toggleMaximize: () => import('@tauri-apps/api/window').then(({ getCurrentWindow }) => getCurrentWindow().toggleMaximize()),
+      close: () => import('@tauri-apps/api/window').then(({ getCurrentWindow }) => getCurrentWindow().close()),
+      onResize: (cb) => {
+        import('@tauri-apps/api/window').then(({ getCurrentWindow }) => {
+          const w = getCurrentWindow();
+          const upd = () => w.isMaximized().then(cb);
+          w.onResized(upd);
+          upd();
+        });
+      },
+    },
+    setZoom(k) {
+      import('@tauri-apps/api/webview').then(({ getCurrentWebview }) => getCurrentWebview().setZoom(k));
     },
     onOpenFile(cb) {
       import('@tauri-apps/api/event').then(({ listen }) => listen<string>('open-file', (e) => cb(e.payload)));

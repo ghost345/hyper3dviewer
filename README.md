@@ -10,18 +10,19 @@ A fast 3D model and texture viewer for Windows (Tauri 2 + Three.js).
 - **Image formats:** PNG, JPG, WEBP, AVIF, BMP, TGA, TIFF, HDR, EXR, DDS, KTX2.
 - **Textures:** on the model and in the UV view (texture under the layout; without a model, just the image with pan/zoom and a checkerboard for alpha), RGB/R/G/B/A channels, pixelated (unfiltered) mode.
 - **UVs:** UV set selection, animated model ↔ layout morph (ZBrush style), UDIM tile grid.
-- **UV diagnostics:** checker, coordinate gradient (U→R, V→G), per-UDIM colors with tile numbers, texel density heatmap, distortion map (blue = none, red = 2.8× stretch).
+- **UV diagnostics:** checker, coordinate gradient (U→R, V→G), per-UDIM colors with tile numbers, texel density heatmap, distortion map (blue = none, red at an adjustable stretch, 2.8× by default), legends on the viewport.
 - **UV scale:** px/m for the chosen resolution, "1 tile = N m", per object, measure under the cursor (in the model and UV views).
 - **Lighting:** procedural studios, neutral HDRIs (Poly Haven, CC0), your own .hdr/.exr, neutral white balance, background, exposure, rotation.
 - **Ambient occlusion:** screen-space (GTAO) or ray-traced against a BVH, refined progressively while the camera is still.
-- **Animation:** clips, timeline, speed.
+- **Animation:** clips, frame stepping, loop, timeline with frame numbers, speed.
 - **Inspection:** wireframe over shading, normals and tangents, UV seams and open borders, overlapping and flipped UV triangles with statistics (also in the UV view; seams follow the animation).
 - **Material channels:** base color, roughness, metallic, normal (world and tangent map), AO, emissive, alpha, UV; missing texture list.
-- **Scene tree:** visibility, isolate, selection highlight, morph sliders, skeleton.
-- **Tabs and recent files:** up to 8 models open at once; camera, view and channel are remembered per file.
+- **Scene tree:** filter, visibility, isolate, selection details, morph sliders, skeleton; handles thousands of objects.
+- **Tabs and recent files:** models and images open in tabs; loading and errors stay inside their own tab; camera, view and channel are remembered per file.
+- **Interface:** dark UI in the Hyper Texture Viewer family; one-row viewport header that collapses into menus on narrow windows; Inspector (Material / UV / Light / Info) and Scene panels become drawers when the window is small; UI scale 80–200 %.
 
 Blender-style navigation: MMB orbit, Shift+MMB pan, wheel zoom, axis gizmo and pan/zoom buttons in the viewport corner.
-An image dropped onto an open model asks for the material slot (base color, normal, roughness, metallic, AO, emissive, opacity, bump) for the selected object or all materials.
+An image dropped onto a texture row in the Inspector replaces that texture; dropped onto the model it asks for the material slot (base color, normal, roughness, metallic, AO, emissive, opacity, bump) for the selected object or all materials.
 
 ## Hotkeys
 
@@ -31,7 +32,7 @@ An image dropped onto an open model asks for the material slot (base color, norm
 | M | Model view |
 | V | Faces in the UV view on/off |
 | N | Pixelated textures (no filtering) |
-| O | AO: off → SSAO → RTAO (also buttons in the top bar) |
+| O | AO: off → SSAO → RTAO (also the AO menu in the viewport header) |
 | 1–8 | Material / Checker / UV gradient / UDIM / Density / Custom / Clay / Distortion |
 | W | Wireframe on the model |
 | Shift+Z | See-through wireframe display |
@@ -44,6 +45,11 @@ An image dropped onto an open model asks for the material slot (base color, norm
 | Esc | Deselect |
 | Ctrl+Tab / Ctrl+W | Next tab / close tab |
 | Space | Play / pause animation |
+| , / . (Shift: first / last) | Previous / next frame |
+| L | Loop animation |
+| Ctrl+F | Filter the scene tree |
+| Ctrl+= / Ctrl+− / Ctrl+0 | UI scale (desktop app) |
+| F1 | All shortcuts |
 | ← / → | Previous / next file in the folder |
 | Ctrl+O | Open |
 

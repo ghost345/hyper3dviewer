@@ -9,176 +9,74 @@
 </head>
 <body>
   <div id="app">
-    <canvas id="view"></canvas>
+    <header class="top" id="top">
+      <button class="b" id="btn-open"></button>
+      <button class="b" id="btn-recent"></button>
+      <span class="sep"></span>
+      <div class="tabs" id="tabs" role="tablist" aria-label="Open files"></div>
+      <button class="b tx" id="tabs-more" hidden></button>
+      <span class="none" id="no-file">No file open</span>
+      <div class="drag" id="drag" data-tauri-drag-region aria-hidden="true"></div>
+      <button class="b" id="btn-scene"></button>
+      <button class="b" id="btn-insp"></button>
+      <button class="b" id="btn-help"></button>
+      <span class="sep" id="wc-sep" style="margin-right:0" hidden></span>
+      <button class="wc" id="wc-min" aria-label="Minimize" hidden></button>
+      <button class="wc" id="wc-max" aria-label="Maximize" hidden></button>
+      <button class="wc cl" id="wc-close" aria-label="Close" hidden></button>
+    </header>
 
-    <div id="topbar">
-      <button id="btn-open" title="Open file (Ctrl+O)">Open</button>
-      <div class="dd">
-        <button id="btn-recent" title="Recent files">Recent ▾</button>
-        <div id="recent-menu" class="menu" hidden></div>
-      </div>
-      <div id="tabs"><span id="file-name">Drop a model or texture here</span></div>
-      <span class="spacer"></span>
-      <div class="seg" id="seg-shade" title="Display">
-        <button data-shade="solid" class="on" title="Shaded (Shift+Z)">Shaded</button>
-        <button data-shade="wire" title="See-through wireframe (Shift+Z)">Wireframe</button>
-      </div>
-      <div class="seg" id="seg-ao" title="Ambient occlusion (O cycles)">
-        <button data-ao="off" class="on" title="No ambient occlusion">AO off</button>
-        <button data-ao="ssao" title="Screen-space AO: fast, approximate">SSAO</button>
-        <button data-ao="rt" title="Ray-traced AO: refines while the view is still">RTAO</button>
-      </div>
-      <div class="seg" id="seg-view" title="View">
-        <button data-view="model" class="on" title="Model (M)">Model</button>
-        <button data-view="uv" title="UV layout over the texture (U)">UV</button>
-      </div>
-    </div>
-
-    <div id="left">
-      <div class="lhead">
-        <h3>Scene</h3>
-        <span class="spacer"></span>
-        <button id="btn-isolate" title="Show only the selection (I)">Isolate</button>
-        <button id="btn-showall" title="Show everything (Shift+I)">All</button>
-      </div>
-      <div id="tree-list"></div>
-      <div id="tree-details"></div>
-    </div>
-
-    <div id="nav">
-      <div id="nav-gizmo" title="Click an axis to align the view, drag to orbit"></div>
-      <button id="nav-pan" class="navbtn" title="Drag to pan (Shift+MMB)">✥</button>
-      <button id="nav-zoom" class="navbtn" title="Drag to zoom (wheel / Ctrl+MMB)">⌕</button>
-      <button id="nav-frame" class="navbtn" title="Frame all (F / Home)">⛶</button>
-    </div>
-
-    <div id="side">
-      <section>
-        <h3>Texture on model</h3>
-        <div class="seg wrap" id="seg-tex">
-          <button data-tex="0" class="on" title="1">Material</button>
-          <button data-tex="1" title="2">Checker</button>
-          <button data-tex="2" title="3">UV gradient</button>
-          <button data-tex="3" title="4">UDIM</button>
-          <button data-tex="4" title="5">Density</button>
-          <button data-tex="5" title="6">Custom</button>
-          <button data-tex="6" title="7">Clay</button>
-          <button data-tex="7" title="8 · UV angle/shape distortion: blue = none, red = 2.8x stretch">Distortion</button>
+    <div class="mid" id="mid">
+      <aside class="lp" id="scene" aria-label="Scene">
+        <div class="ph"><span>Scene</span><span class="cnt" id="scene-cnt"></span>
+          <span class="r">
+            <button class="b" id="btn-isolate"></button>
+            <button class="b" id="btn-showall"></button>
+            <button class="b" id="btn-collapse"></button>
+          </span>
         </div>
-        <label class="row" id="row-checker">Checker scale <input type="range" id="checker-scale" min="1" max="64" step="1" value="8"><span id="checker-scale-v">8</span></label>
-        <div class="row" id="row-channels">
-          Channels
-          <div class="seg" id="seg-ch">
-            <button data-ch="rgb" class="on">RGB</button>
-            <button data-ch="r">R</button>
-            <button data-ch="g">G</button>
-            <button data-ch="b">B</button>
-            <button data-ch="a">A</button>
+        <label class="fld" role="search" id="filter-fld"><span id="filter-ic"></span><input id="filter" type="text" placeholder="Filter objects" spellcheck="false" autocomplete="off"><span class="mc" id="filter-mc"></span><span class="kbd" id="filter-k">Ctrl+F</span></label>
+        <div class="tree" id="tree" role="tree"></div>
+        <section class="sel-d" id="sel" aria-label="Selection"></section>
+        <div class="splitter" id="split-l"></div>
+      </aside>
+
+      <main class="vp" id="vp" aria-label="Viewport">
+        <canvas id="view"></canvas>
+        <div class="vh" id="vh"></div>
+        <div class="nav" id="nav">
+          <svg class="gz" id="gizmo" viewBox="0 0 92 92" role="img" aria-label="Axis gizmo: click an axis to snap the view, drag to orbit"></svg>
+          <div class="nbs">
+            <button class="nb" id="nav-pan"></button>
+            <button class="nb" id="nav-zoom"></button>
+            <button class="nb" id="nav-frame"></button>
           </div>
         </div>
-        <div id="tex-hint" class="muted"></div>
-        <label class="row" id="row-matview">Material channel
-          <select id="mat-view">
-            <option value="0">shaded</option>
-            <option value="1">Base color</option>
-            <option value="2">Roughness</option>
-            <option value="3">Metallic</option>
-            <option value="4">Normal (world)</option>
-            <option value="9">Normal (tangent map)</option>
-            <option value="5">AO</option>
-            <option value="6">Emissive</option>
-            <option value="7">Alpha</option>
-            <option value="8">UV</option>
-          </select>
-        </label>
-        <label class="row" id="row-normflip" title="Invert the green channel of normal maps"><input type="checkbox" id="chk-normflip"> Flip normal Y</label>
-        <div id="mat-maps"></div>
-        <label class="row" id="row-nearest" title="Nearest-neighbour sampling: shows individual texels (N)"><input type="checkbox" id="chk-nearest"> Pixelated (no filtering) (N)</label>
-        <button id="btn-tex" class="wide">Load texture…</button>
-        <div class="row" id="row-texinfo"><span id="tex-info" class="muted"></span><button id="btn-tex-clear" title="Unload the custom texture">Remove</button></div>
-      </section>
+        <div class="legs" id="legs"></div>
+        <div class="card measure" id="measure" hidden></div>
+        <div id="state"></div>
+        <div class="imginfo" id="imginfo" hidden><span></span></div>
+        <section class="card animbar" id="anim" aria-label="Animation" hidden></section>
+        <div class="toast" id="toast" hidden></div>
+        <div class="dropov" id="drop" hidden>Drop to open</div>
+      </main>
 
-      <section>
-        <h3>UVs</h3>
-        <label class="row">UV set <select id="uv-channel"></select></label>
-        <label class="row"><input type="checkbox" id="chk-wire"> Wireframe on model (W)</label>
-        <label class="row"><input type="checkbox" id="chk-wire-uv" checked> Wireframe in UV view</label>
-        <label class="row" title="Hide to see the texture under the layout (V)"><input type="checkbox" id="chk-uv-faces" checked> Faces in UV view (V)</label>
-      </section>
-
-      <section>
-        <h3>Inspect</h3>
-        <label class="row"><input type="checkbox" id="chk-seams"> <span class="sw" style="background:#ffd400"></span> UV seams <span class="sw" style="background:#ff3df0"></span> borders</label>
-        <label class="row"><input type="checkbox" id="chk-issues"> <span class="sw" style="background:#ff2a2a"></span> overlaps <span class="sw" style="background:#3d7bff"></span> flipped</label>
-        <label class="row"><input type="checkbox" id="chk-normals"> <span class="sw" style="background:#31d17a"></span> Normals</label>
-        <label class="row"><input type="checkbox" id="chk-tangents"> <span class="sw" style="background:#ff5a3d"></span> Tangents</label>
-        <label class="row" id="row-helper-len">Normal / tangent length <input type="range" id="helper-len" min="0.1" max="5" step="0.1" value="1"><span id="helper-len-v">1×</span></label>
-        <label class="row"><input type="checkbox" id="chk-skeleton"> Skeleton</label>
-        <div id="insp-stats" class="stats"></div>
-      </section>
-
-      <section>
-        <h3>UV scale</h3>
-        <label class="row">Scene units
-          <select id="units">
-            <option value="1">meters</option>
-            <option value="0.01">centimeters</option>
-            <option value="0.001">millimeters</option>
-            <option value="0.0254">inches</option>
-          </select>
-        </label>
-        <label class="row">Texture resolution
-          <select id="tex-res">
-            <option>512</option><option>1024</option><option selected>2048</option><option>4096</option><option>8192</option>
-          </select>
-        </label>
-        <div id="uv-stats" class="stats"></div>
-        <label class="row"><input type="checkbox" id="chk-measure"> Measure under cursor</label>
-      </section>
-
-      <section>
-        <h3>Environment</h3>
-        <select id="hdri" class="wide"></select>
-        <button id="btn-hdri" class="wide">Load HDRI (.hdr / .exr)…</button>
-        <label class="row"><input type="checkbox" id="chk-neutral" checked> Neutral white balance</label>
-        <label class="row">Background
-          <select id="bg-mode">
-            <option value="blur">blurred HDRI</option>
-            <option value="hdri">HDRI</option>
-            <option value="dark" selected>dark</option>
-            <option value="grey">grey</option>
-          </select>
-        </label>
-        <label class="row" title="How dark the ambient occlusion is">AO strength <input type="range" id="ao-strength" min="0.25" max="3" step="0.05" value="1"></label>
-        <label class="row">Exposure <input type="range" id="exposure" min="-3" max="3" step="0.05" value="0"></label>
-        <label class="row">Rotation <input type="range" id="env-rot" min="0" max="360" step="1" value="0"></label>
-        <label class="row"><input type="checkbox" id="chk-grid" checked> Floor grid (G)</label>
-        <label class="row"><input type="checkbox" id="chk-gizmo" checked> Navigation gizmo</label>
-      </section>
-
-      <section>
-        <h3>Info</h3>
-        <div id="info" class="stats"></div>
-      </section>
+      <aside class="rp" id="insp" aria-label="Inspector">
+        <div class="itabs" id="itabs" role="tablist"></div>
+        <div class="body" id="ibody"></div>
+        <div class="splitter" id="split-r"></div>
+      </aside>
     </div>
 
-    <div id="anim" hidden>
-      <button id="anim-play" title="Space">▶</button>
-      <select id="anim-clip"></select>
-      <span id="anim-cur" title="Current time">0.00</span>
-      <input type="range" id="anim-time" min="0" max="1" step="0.0001" value="0">
-      <span id="anim-t" title="Clip length">0.00 s</span>
-      <select id="anim-speed">
-        <option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option>
-      </select>
-    </div>
+    <footer class="st" id="status">
+      <span class="hov" id="st-hover"></span>
+      <span class="sp"></span>
+      <span class="si" id="st-stats"></span><span class="vs" id="st-v1"></span>
+      <span class="si" id="st-file"></span><span class="vs" id="st-v2"></span>
+      <span class="si" id="st-units"></span><span class="vs" id="st-v3"></span>
+      <span class="foc" id="st-focus"></span>
+    </footer>
 
-    <div id="slot-menu" class="menu" hidden></div>
-    <div id="measure" hidden></div>
-    <div id="ao-status" hidden></div>
-    <div id="toast" hidden></div>
-    <div id="busy" hidden><div class="spinner"></div><span id="busy-text">Loading…</span></div>
-    <div id="drop" hidden>Drop to open</div>
     <input type="file" id="file-input" multiple hidden>
     <input type="file" id="hdri-input" accept=".hdr,.exr" hidden>
     <input type="file" id="tex-input" accept="image/*,.hdr,.exr,.tga,.dds,.ktx2,.tif,.tiff" hidden>
