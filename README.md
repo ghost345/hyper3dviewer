@@ -31,7 +31,7 @@ An image dropped onto an open model asks for the material slot (base color, norm
 | M | Model view |
 | V | Faces in the UV view on/off |
 | N | Pixelated textures (no filtering) |
-| O | AO: off → screen-space → ray-traced |
+| O | AO: off → SSAO → RTAO (also buttons in the top bar) |
 | 1–8 | Material / Checker / UV gradient / UDIM / Density / Custom / Clay / Distortion |
 | W | Wireframe on the model |
 | Shift+Z | See-through wireframe display |

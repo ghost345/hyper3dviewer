@@ -184,10 +184,28 @@ export class Viewer {
     this.aoMode = mode;
     if (mode !== 'off' && !this.ao) {
       this.ao = new AOPipeline(this.renderer, this.scene, this.camera);
+      this.ao.setStrength(this.aoStrength);
       this.syncAO();
     }
     if (this.ao) this.ao.mode = mode;
     this.dirty = true;
+  }
+
+  aoStrength = 1;
+  setAOStrength(k: number) {
+    this.aoStrength = k;
+    this.ao?.setStrength(k);
+    this.dirty = true;
+  }
+
+  /** Short status line for the UI ('' when nothing to show). */
+  get aoStatus(): string {
+    if (this.aoMode === 'off' || !this.ao) return '';
+    if (U.uMorph.value !== 0 || this.wireDisplay) return 'AO: model view only';
+    if (this.aoMode === 'ssao') return 'SSAO';
+    if (this.ao.rtFailed) return 'RTAO not supported on this GPU';
+    const p = this.ao.rtProgress;
+    return p < 0 ? 'RTAO: waiting for the view to stop (SSAO meanwhile)' : p >= 1 ? 'RTAO: done' : `RTAO: ${Math.round(p * 100)}%`;
   }
 
   private syncAO() {
@@ -1120,10 +1138,8 @@ export class Viewer {
     const changed = busy || this.dirty;
     if (changed || ao?.accumulating) {
       const r = this.renderer;
-      if (ao) {
-        if (changed) ao.reset();
-        ao.render(changed);
-      } else r.render(this.scene, this.camera);
+      // AO depends only on geometry and camera; the pipeline tracks both itself
+      if (ao) ao.render(false); else r.render(this.scene, this.camera);
       if (this.showGizmo && this.view !== 'uv') {
         this.viewHelper.center.copy(this.controls.target);
         r.autoClear = false;

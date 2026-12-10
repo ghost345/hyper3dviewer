@@ -382,8 +382,17 @@ const exposure = $<HTMLInputElement>('exposure');
 exposure.oninput = () => viewer.setExposure(+exposure.value);
 const envRot = $<HTMLInputElement>('env-rot');
 envRot.oninput = () => viewer.setEnvRotation(+envRot.value);
-const aoMode = $<HTMLSelectElement>('ao-mode');
-aoMode.onchange = () => viewer.setAO(aoMode.value as any);
+const AO_MODES = ['off', 'ssao', 'rt'] as const;
+function setAO(m: (typeof AO_MODES)[number]) {
+  viewer.setAO(m);
+  segOn('seg-ao', 'ao', m);
+}
+$('seg-ao').onclick = (e) => {
+  const m = (e.target as HTMLElement).dataset.ao as (typeof AO_MODES)[number] | undefined;
+  if (m) setAO(m);
+};
+const aoStrength = $<HTMLInputElement>('ao-strength');
+aoStrength.oninput = () => viewer.setAOStrength(+aoStrength.value);
 const chkGrid = $<HTMLInputElement>('chk-grid');
 chkGrid.onchange = () => viewer.setShowGrid(chkGrid.checked);
 
@@ -448,6 +457,9 @@ function animLoop() {
   if (dur > 0 && !scrubbing) {
     animTime.value = String((t % dur) / dur);
   }
+  const st = viewer.aoStatus, aoEl = $('ao-status');
+  if (aoEl.textContent !== st) aoEl.textContent = st;
+  aoEl.hidden = !st;
   $('anim-t').textContent = (dur > 0 ? (t % dur) : 0).toFixed(2) + ' s';
   requestAnimationFrame(animLoop);
 }
@@ -611,9 +623,7 @@ window.addEventListener('keydown', (e) => {
   else if (k === 'm') setView('model');
   else if (k === 'n') { chkNearest.checked = !chkNearest.checked; viewer.setNearest(chkNearest.checked); }
   else if (k === 'o') {
-    const modes = ['off', 'ssao', 'rt'];
-    aoMode.value = modes[(modes.indexOf(aoMode.value) + 1) % modes.length];
-    viewer.setAO(aoMode.value as any);
+    setAO(AO_MODES[(AO_MODES.indexOf(viewer.aoMode) + 1) % AO_MODES.length]);
   }
   else if (k === 'v') { chkFaces.checked = !chkFaces.checked; viewer.setUVFaces(chkFaces.checked); }
   else if (k === 'f') viewer.frame();

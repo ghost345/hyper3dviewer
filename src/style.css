@@ -142,3 +142,9 @@ h3 { margin: 0 0 6px; font-size: 11px; text-transform: uppercase; letter-spacing
 .navbtn:active { cursor: grabbing; background: var(--accent); }
 #slot-menu { position: absolute; top: auto; left: auto; min-width: 220px; }
 #slot-menu .hd { padding: 4px 8px 6px; color: var(--muted); font-size: 11px; }
+#ao-status {
+  position: absolute; top: 46px; left: 252px; pointer-events: none; padding: 3px 7px; border-radius: 4px;
+  background: rgba(0,0,0,0.55); color: #cfd3da; font: 11px/1.4 Consolas, monospace;
+}
+#app.full #ao-status { left: 12px; }
+#ao-status[hidden] { display: none; }

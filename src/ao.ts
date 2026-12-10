@@ -9,9 +9,48 @@ import { MeshBVH, MeshBVHUniformStruct, BVHShaderGLSL, StaticGeometryGenerator }
 export type AOMode = 'off' | 'ssao' | 'rt';
 
 /** Ray-traced AO frames accumulated before the image is considered converged. */
-const RT_FRAMES = 96;
+const RT_FRAMES = 128;
 /** Rays per pixel per frame. */
-const RT_SPP = 4;
+const RT_SPP = 2;
+
+/**
+ * Full-resolution depth + view-space normals, shared by GTAO (which runs at half resolution)
+ * and the ray tracer. Lines and points do not contribute.
+ */
+class GBufferPass extends Pass {
+  target: THREE.WebGLRenderTarget;
+  private mat = new THREE.MeshNormalMaterial();
+  private hidden: THREE.Object3D[] = [];
+  private clearCol = new THREE.Color();
+  constructor(private scene: THREE.Scene, private camera: THREE.Camera) {
+    super();
+    this.needsSwap = false;
+    this.mat.blending = THREE.NoBlending;
+    this.target = new THREE.WebGLRenderTarget(1, 1, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, type: THREE.HalfFloatType });
+    this.target.depthTexture = new THREE.DepthTexture(1, 1);
+    this.target.depthTexture.type = THREE.UnsignedIntType;
+  }
+  setSize(w: number, h: number) { this.target.setSize(w, h); }
+  render(renderer: THREE.WebGLRenderer) {
+    this.scene.traverseVisible((o: any) => { if (o.isLine || o.isPoints || o.isLine2 || o.isSprite) this.hidden.push(o); });
+    for (const o of this.hidden) o.visible = false;
+    const bg = this.scene.background, ov = this.scene.overrideMaterial;
+    const ca = renderer.getClearAlpha();
+    renderer.getClearColor(this.clearCol);
+    this.scene.background = null;
+    this.scene.overrideMaterial = this.mat;
+    renderer.setRenderTarget(this.target);
+    renderer.setClearColor(0x7777ff, 1);
+    renderer.clear();
+    renderer.render(this.scene, this.camera);
+    this.scene.overrideMaterial = ov;
+    this.scene.background = bg;
+    renderer.setClearColor(this.clearCol, ca);
+    for (const o of this.hidden) o.visible = true;
+    this.hidden.length = 0;
+  }
+  dispose() { this.target.dispose(); this.mat.dispose(); }
+}
 
 /**
  * Progressive ray-traced ambient occlusion.
@@ -32,7 +71,7 @@ class RTAOPass extends Pass {
 
   constructor(private gtao: GTAOPass, private camera: THREE.PerspectiveCamera) {
     super();
-    const opt = { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter };
+    const opt = { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter };
     this.accum = [new THREE.WebGLRenderTarget(1, 1, opt), new THREE.WebGLRenderTarget(1, 1, opt)];
     this.trace = new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3,
@@ -99,11 +138,11 @@ class RTAOPass extends Pass {
         }`,
     });
     this.blend = new THREE.ShaderMaterial({
-      uniforms: { tDiffuse: { value: null }, tAO: { value: null }, amount: { value: 0 }, debug: { value: 0 } },
+      uniforms: { tDiffuse: { value: null }, tAO: { value: null }, amount: { value: 0 }, debug: { value: 0 }, power: { value: 1.6 } },
       vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
       fragmentShader: `
-        uniform sampler2D tDiffuse, tAO; uniform float amount, debug; varying vec2 vUv;
-        void main(){ vec4 c = texture2D(tDiffuse, vUv); float ao = pow(texture2D(tAO, vUv).r, 1.6);
+        uniform sampler2D tDiffuse, tAO; uniform float amount, debug, power; varying vec2 vUv;
+        void main(){ vec4 c = texture2D(tDiffuse, vUv); float ao = pow(max(texture2D(tAO, vUv).r, 0.0), power);
           gl_FragColor = vec4(mix(c.rgb, vec3(1.0), debug) * mix(1.0, ao, amount), c.a); }`,
       depthTest: false, depthWrite: false,
     });
@@ -113,6 +152,13 @@ class RTAOPass extends Pass {
     for (const t of this.accum) t.setSize(w, h);
     this.frames = 0;
   }
+
+  /** Set when the trace shader failed to compile on this GPU. */
+  failed = false;
+  private checked = false;
+  get progress() { return Math.min(1, this.frames / RT_FRAMES); }
+
+  setPower(p: number) { this.blend.uniforms.power.value = p; }
 
   /** Crossfade weight of the traced result (GTAO is shown for the rest). */
   get amount() { return THREE.MathUtils.clamp((this.frames - 6) / 20, 0, 1); }
@@ -153,10 +199,15 @@ class RTAOPass extends Pass {
       this.quad.render(renderer);
       this.accum.reverse();
       this.frames++;
+      if (!this.checked) {
+        this.checked = true;
+        const prog = (renderer.properties.get(this.trace) as any).currentProgram;
+        if (prog && prog.diagnostics && prog.diagnostics.runnable === false) this.failed = true;
+      }
     }
     this.blend.uniforms.tDiffuse.value = readBuffer.texture;
     this.blend.uniforms.tAO.value = this.accum[0].texture;
-    this.blend.uniforms.amount.value = this.bvh ? this.amount : 0;
+    this.blend.uniforms.amount.value = this.bvh && !this.failed ? this.amount : 0;
     this.quad.material = this.blend;
     renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer);
     this.quad.render(renderer);
@@ -180,16 +231,19 @@ class RTAOPass extends Pass {
 export class AOPipeline {
   private composer: EffectComposer;
   private gtao: GTAOPass;
+  private gbuf: GBufferPass;
   private rt: RTAOPass;
   mode: AOMode = 'ssao';
 
-  constructor(private renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera) {
+  constructor(private renderer: THREE.WebGLRenderer, scene: THREE.Scene, private camera: THREE.PerspectiveCamera) {
     const size = renderer.getDrawingBufferSize(new THREE.Vector2());
     const target = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: 4 });
     this.composer = new EffectComposer(renderer, target);
     this.composer.addPass(new RenderPass(scene, camera));
-    this.gtao = new GTAOPass(scene, camera, size.x, size.y);
-    this.gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 16 });
+    this.gbuf = new GBufferPass(scene, camera);
+    this.composer.addPass(this.gbuf);
+    this.gtao = new GTAOPass(scene, camera, size.x, size.y, { depthTexture: this.gbuf.target.depthTexture!, normalTexture: this.gbuf.target.texture });
+    this.gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 4, rings: 2, samples: 8 });
     this.composer.addPass(this.gtao);
     this.rt = new RTAOPass(this.gtao, camera);
     this.composer.addPass(this.rt);
@@ -202,12 +256,29 @@ export class AOPipeline {
     const s = r.getSize(new THREE.Vector2());
     this.composer.setPixelRatio(r.getPixelRatio());
     this.composer.setSize(s.x, s.y);
+    // screen-space AO is low frequency: compute it at half resolution (4x fewer pixels);
+    // the ray tracer runs at full resolution, but only while the view is still
+    const pr = r.getPixelRatio();
+    const w = Math.max(1, Math.round((s.x * pr) / 2)), h = Math.max(1, Math.round((s.y * pr) / 2));
+    this.gtao.setSize(w, h);
   }
+
+  private power = 1.6;
+  /** Strength as an exponent on the AO term (1 = default). */
+  setStrength(k: number) {
+    this.power = 1.6 * k;
+    this.gtao.updateGtaoMaterial({ scale: this.power });
+    this.rt.setPower(this.power);
+  }
+
+  /** 0..1 progress of the ray-traced AO, or -1 when it is not running. */
+  get rtProgress() { return this.mode === 'rt' && this.rt.enabled ? this.rt.progress : -1; }
+  get rtFailed() { return this.rt.failed; }
 
   /** World-space AO radius, derived from the model size. */
   setScale(sceneRadius: number) {
     const r = Math.max(sceneRadius, 1e-4);
-    this.gtao.updateGtaoMaterial({ radius: r * 0.15, thickness: r * 0.5, distanceExponent: 1, distanceFallOff: 1, scale: 1.6, samples: 16 });
+    this.gtao.updateGtaoMaterial({ radius: r * 0.15, thickness: r * 0.5, distanceExponent: 1, distanceFallOff: 1, scale: this.power, samples: 12 });
     this.rt.setRadius(r * 0.25);
     this.reset();
   }
@@ -224,19 +295,35 @@ export class AOPipeline {
   reset() { this.rt.frames = 0; }
 
   /** True while ray-traced AO still wants more frames. */
-  get accumulating() { return this.mode === 'rt' && !this.rt.converged; }
+  get accumulating() { return this.mode === 'rt' && !this.rt.converged && !this.rt.failed; }
 
-  render(moving: boolean) {
-    const rt = this.mode === 'rt' && !moving;
+  private lastView = new THREE.Matrix4();
+  private lastProj = new THREE.Matrix4();
+
+  /** True when the camera really moved since the last frame (damping noise ignored). */
+  private cameraMoved(cam: THREE.PerspectiveCamera) {
+    const a = cam.matrixWorld.elements, b = this.lastView.elements;
+    const p = cam.projectionMatrix.elements, q = this.lastProj.elements;
+    let d = 0;
+    for (let i = 0; i < 16; i++) d = Math.max(d, Math.abs(a[i] - b[i]) / (1 + Math.abs(a[i])), Math.abs(p[i] - q[i]) / (1 + Math.abs(p[i])));
+    this.lastView.copy(cam.matrixWorld);
+    this.lastProj.copy(cam.projectionMatrix);
+    return d > 1e-6;
+  }
+
+  render(sceneChanged: boolean) {
+    const moving = this.cameraMoved(this.camera);
+    if (moving || sceneChanged) this.rt.frames = 0;
+    const rt = this.mode === 'rt' && !moving && !this.rt.failed;
     this.rt.enabled = rt;
     // GTAO stays on for its G-buffer; it fades out as the traced AO fades in
     this.gtao.blendIntensity = rt ? 1 - this.rt.amount : 1;
-    if (!rt) this.rt.frames = 0;
     this.composer.render();
   }
 
   dispose() {
     this.rt.dispose();
+    this.gbuf.dispose();
     this.gtao.dispose();
     this.composer.dispose();
   }

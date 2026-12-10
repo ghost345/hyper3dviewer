@@ -23,6 +23,11 @@
         <button data-shade="solid" class="on" title="Shaded (Shift+Z)">Shaded</button>
         <button data-shade="wire" title="See-through wireframe (Shift+Z)">Wireframe</button>
       </div>
+      <div class="seg" id="seg-ao" title="Ambient occlusion (O cycles)">
+        <button data-ao="off" class="on" title="No ambient occlusion">AO off</button>
+        <button data-ao="ssao" title="Screen-space AO: fast, approximate">SSAO</button>
+        <button data-ao="rt" title="Ray-traced AO: refines while the view is still">RTAO</button>
+      </div>
       <div class="seg" id="seg-view" title="View">
         <button data-view="model" class="on" title="Model (M)">Model</button>
         <button data-view="uv" title="UV layout over the texture (U)">UV</button>
@@ -140,13 +145,7 @@
             <option value="grey">grey</option>
           </select>
         </label>
-        <label class="row" title="O cycles the modes. Ray-traced AO refines while the view is still.">Ambient occlusion
-          <select id="ao-mode">
-            <option value="off">off</option>
-            <option value="ssao">screen-space (fast)</option>
-            <option value="rt">ray-traced (progressive)</option>
-          </select>
-        </label>
+        <label class="row" title="How dark the ambient occlusion is">AO strength <input type="range" id="ao-strength" min="0.25" max="3" step="0.05" value="1"></label>
         <label class="row">Exposure <input type="range" id="exposure" min="-3" max="3" step="0.05" value="0"></label>
         <label class="row">Rotation <input type="range" id="env-rot" min="0" max="360" step="1" value="0"></label>
         <label class="row"><input type="checkbox" id="chk-grid" checked> Floor grid (G)</label>
@@ -171,6 +170,7 @@
 
     <div id="slot-menu" class="menu" hidden></div>
     <div id="measure" hidden></div>
+    <div id="ao-status" hidden></div>
     <div id="toast" hidden></div>
     <div id="busy" hidden><div class="spinner"></div><span id="busy-text">Loading…</span></div>
     <div id="drop" hidden>Drop to open</div>
