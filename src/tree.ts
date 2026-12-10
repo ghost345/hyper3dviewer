@@ -204,9 +204,8 @@ export class SceneTree {
       return;
     }
     const r = hd.querySelector('.r') as HTMLElement;
-    r.innerHTML = `<button class="b" ${tipAttr('Frame selection', 'Numpad .')}>${ic('frame')}</button><button class="b" ${tipAttr('Isolate', 'I')}>${ic('isolate')}</button>`;
+    r.innerHTML = `<button class="b" ${tipAttr('Frame selection', 'Numpad .')}>${ic('frame')}</button>`;
     (r.children[0] as HTMLElement).onclick = () => this.viewer.frameObject(o);
-    (r.children[1] as HTMLElement).onclick = () => this.isolateSelected();
     const k = kind(o);
     const h = el('div', 'sel-h', ic(ICON[k]) + `<span class="n"></span><span class="t">${TYPE_NAME[k]}</span>`);
     (h.querySelector('.n') as HTMLElement).textContent = o.name || o.type;

@@ -1,10 +1,9 @@
 /** Inspector panel: Material / UV / Light / Info tabs (Image for a texture-only tab). */
 import * as THREE from 'three';
-import { HDRIS } from '../viewer';
 import { $, ic, esc, el, fmt, fmtInt, fmtBytes, kv, option, section, seg, slider, tipAttr, openMenu, toast } from './dom';
 import { app, ui, type InspTab } from './state';
 import { MAP_SLOTS } from '../viewer';
-import { UNITS, RESOLUTIONS, uvSetMenu, lightMenu, lightName } from './header';
+import { UNITS, RESOLUTIONS, uvSetMenu, lightName } from './header';
 import { extOf } from '../loaders';
 
 export const SLOT_LABEL: Record<string, string> = {
@@ -203,7 +202,6 @@ function renderUV(body: HTMLElement) {
     g.innerHTML = [['Median', fmtInt(pxm(s.median))], ['Average', fmtInt(pxm(s.total.ratio))], ['1 tile', fmt(u / s.median) + ' m'], ['UDIM', tiles.length > 3 ? tiles.slice(0, 2).join(' · ') + ' …' : tiles.join(' · ') || '—']]
       .map(([k, val]) => `<div><span class="k">${k}</span><span class="v" title="${esc(tiles.join(', '))}">${esc(val)}</span></div>`).join('');
     body.appendChild(g);
-    body.appendChild(option('Measure under cursor', ui.measure, (x) => { ui.measure = x; app.refresh(); }));
     if (s.meshes.length > 1) {
       const wrap = el('div');
       wrap.style.padding = '4px 2px 0';
@@ -225,34 +223,31 @@ function renderUV(body: HTMLElement) {
     }
   }
 
+  // overlay toggles live in the viewport header; here only their parameters and results, while they are on
   const ins = v.inspect;
-  body.appendChild(section('o_seams', 'Inspect', 'whole file'));
-  const sw = (c: string) => `<span class="swc" style="background:${c}"></span>`;
-  body.appendChild(option('UV seams and open borders', ins.seams, (x) => app.setInspect('seams', x), '', sw('#ffd23f')));
-  body.appendChild(option('Overlapping and flipped', ins.issues, (x) => app.setInspect('issues', x), '', sw('#ff4b3e')));
-  body.appendChild(option('Normals', ins.normals, (x) => app.setInspect('normals', x), '', sw('#5cd16a')));
-  body.appendChild(option('Tangents', ins.tangents, (x) => app.setInspect('tangents', x), '', sw('#ff9a3d')));
-  if (ins.normals || ins.tangents) {
+  if ((ins.normals || ins.tangents) && v.view === 'model') {
+    body.appendChild(section('o_normals', ins.normals && ins.tangents ? 'Normals and tangents' : ins.normals ? 'Normals' : 'Tangents'));
     body.appendChild(slider({ label: 'Length', min: 0.1, max: 5, step: 0.1, value: v.helperScale, fmtv: (x) => x.toFixed(1) + '×', onInput: (x) => v.setHelperScale(x) }));
   }
-  body.appendChild(option('Skeleton', ins.skeleton, (x) => app.setInspect('skeleton', x)));
   const st = v.issueStats;
-  if (st) {
+  if (st && (ins.seams || ins.issues)) {
+    body.appendChild(section('o_seams', 'UV inspection', 'whole file'));
     const pct = (n: number) => (st.tris ? ((100 * n) / st.tris).toFixed(1) : '0') + '%';
     const wrap = el('div');
     wrap.style.padding = '4px 2px 0';
-    const rows: [string, string, string, string][] = [['#ffd23f', 'Seam edges', fmtInt(st.seamEdges), ''], ['#ff4fd8', 'Open borders', fmtInt(st.borderEdges), ''],
-      ['#ff4b3e', 'Overlapping tris', fmtInt(st.overlapped), pct(st.overlapped)], ['#4682ff', 'Flipped tris', fmtInt(st.flipped), pct(st.flipped)]];
-    if (s) rows.push(['#ff4b3e', 'Stretch ≥ 2×', fmtInt(s.total.over2), s.total.tris ? ((100 * s.total.over2) / s.total.tris).toFixed(1) + '%' : '']);
+    const rows: [string, string, string, string][] = [];
+    if (ins.seams) rows.push(['#ffd23f', 'Seam edges', fmtInt(st.seamEdges), ''], ['#ff4fd8', 'Open borders', fmtInt(st.borderEdges), '']);
+    if (ins.issues) rows.push(['#ff4b3e', 'Overlapping tris', fmtInt(st.overlapped), pct(st.overlapped)], ['#4682ff', 'Flipped tris', fmtInt(st.flipped), pct(st.flipped)]);
+    if (s && ins.issues) rows.push(['#ff4b3e', 'Stretch ≥ 2×', fmtInt(s.total.over2), s.total.tris ? ((100 * s.total.over2) / s.total.tris).toFixed(1) + '%' : '']);
     wrap.innerHTML = `<table class="tb" aria-label="UV inspection"><thead><tr><th style="width:52%">Check</th><th class="n" style="width:22%">Count</th><th class="n" style="width:26%">Share</th></tr></thead><tbody>` +
       rows.map(([c, n, k, p]) => `<tr><th style="font-weight:400"><span class="sq" style="background:${c}"></span>${n}</th><td class="n">${k}</td><td class="n muted">${p}</td></tr>`).join('') + '</tbody></table>';
     body.appendChild(wrap);
-    const probs = v.inspections.filter((x) => x.stats.flipped || x.stats.overlapped || x.stats.borderEdges)
+    const probs = v.inspections.filter((x) => (ins.issues && (x.stats.flipped || x.stats.overlapped)) || (ins.seams && x.stats.borderEdges))
       .sort((a, b) => (b.stats.flipped + b.stats.overlapped) - (a.stats.flipped + a.stats.overlapped)).slice(0, 12);
     if (probs.length) {
       body.appendChild(section('warn', 'Problems by object', String(probs.length)));
       for (const p of probs) {
-        const [c, t] = p.stats.flipped ? ['#4682ff', `${fmtInt(p.stats.flipped)} flipped`] : p.stats.overlapped ? ['#ff4b3e', `${fmtInt(p.stats.overlapped)} overlapping`] : ['#ff4fd8', `${fmtInt(p.stats.borderEdges)} open edges`];
+        const [c, t] = ins.issues && p.stats.flipped ? ['#4682ff', `${fmtInt(p.stats.flipped)} flipped`] : ins.issues && p.stats.overlapped ? ['#ff4b3e', `${fmtInt(p.stats.overlapped)} overlapping`] : ['#ff4fd8', `${fmtInt(p.stats.borderEdges)} open edges`];
         const r = el('button', 'opt', `<span class="swc" style="width:8px;height:8px;background:${c}"></span><span class="ol"></span><span class="k">${t}</span>`);
         (r.querySelector('.ol') as HTMLElement).textContent = p.mesh.name || '(mesh)';
         r.onclick = () => app.tree.select(p.mesh, true);
@@ -260,22 +255,14 @@ function renderUV(body: HTMLElement) {
       }
     }
   }
-  body.appendChild(section('uv', 'UV view'));
-  body.appendChild(option('Wireframe in UV view', v.wireInUV, (x) => { v.setWire(v.wireOnModel, x); app.refresh(); }));
-  body.appendChild(option('Faces in UV view', v.uvFaces, (x) => { v.setUVFaces(x); app.refresh(); }, 'V'));
 }
 
 function renderLight(body: HTMLElement) {
   const v = app.viewer;
-  body.appendChild(ddRow('Preset', lightName(), (a) => lightMenu(a)));
-  const n = el('div', 'fr', `<span class="lab"></span><span class="m muted" style="font-size:11px">${HDRIS.filter((h) => !h.file).length} procedural · ${HDRIS.filter((h) => h.file).length} HDRI</span>`);
-  n.style.minHeight = '20px';
-  body.appendChild(n);
-  const hf = el('div', 'fr', '<span class="lab">HDRI</span>');
-  const hb = el('button', 'btn wide', ic('open') + 'Load .hdr / .exr…');
-  hb.onclick = () => app.pickHdri();
-  hf.appendChild(hb);
-  body.appendChild(hf);
+  // preset and Load HDRI are in the viewport header's light menu
+  const pr = el('div', 'fr', `<span class="lab">Preset</span><span class="m muted" style="font-size:12px"></span>`);
+  (pr.querySelector('.m') as HTMLElement).textContent = lightName();
+  body.appendChild(pr);
   const bf = el('div', 'fr', '<span class="lab">Background</span>');
   const bs = seg([['blur', 'Blur'], ['hdri', 'HDRI'], ['dark', 'Dark'], ['grey', 'Grey']].map(([value, label]) => ({ label, value, on: ui.bg === value })), (x) => { ui.bg = x; v.setBackground(x); renderInspector(); });
   bs.style.flex = '1';
@@ -285,10 +272,6 @@ function renderLight(body: HTMLElement) {
   body.appendChild(slider({ label: 'Rotation', min: 0, max: 360, step: 1, value: ui.envRot, fmtv: (x) => Math.round(x) + '°', onInput: (x) => { ui.envRot = x; v.setEnvRotation(x); } }));
   body.appendChild(slider({ label: 'AO strength', min: 0.25, max: 3, step: 0.05, value: v.aoStrength, fmtv: (x) => x.toFixed(2), onInput: (x) => v.setAOStrength(x) }));
   body.appendChild(option('Neutral white balance', v.neutralEnv, async (x) => { await v.setNeutralEnv(x); renderInspector(); }));
-  body.appendChild(section('settings', 'Viewport'));
-  body.appendChild(option('Floor grid', ui.grid, (x) => app.setGrid(x), 'G'));
-  body.appendChild(option('Navigation gizmo', ui.gizmo, (x) => app.setGizmo(x)));
-  body.appendChild(option('Legends on viewport', ui.legends, (x) => { ui.legends = x; app.refresh(); }));
 }
 
 /** Plain-text summary for "Copy info". */

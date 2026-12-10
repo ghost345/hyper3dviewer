@@ -857,7 +857,7 @@ window.addEventListener('keydown', (e) => {
   else if (k === 'o') setAO(AO_MODES[(AO_MODES.indexOf(viewer.aoMode) + 1) % AO_MODES.length]);
   else if (k === 'v') { viewer.setUVFaces(!viewer.uvFaces); refresh(); }
   else if (k === 'f') viewer.frame();
-  else if (k === 'w') { viewer.setWire(!viewer.wireOnModel, viewer.wireInUV); refresh(); }
+  else if (k === 'w') { if (viewer.view === 'model') { viewer.setWire(!viewer.wireOnModel, viewer.wireInUV); refresh(); } }
   else if (k === 'g') app.setGrid(!ui.grid);
   else if (k === 'l') { if (viewer.action) viewer.setLoop(!viewer.loop); }
   else if (k === 'h') { layout.hidden = !layout.hidden; if (layout.hidden) layout.drawer = null; applyLayout(); $('legs').hidden = layout.hidden; }

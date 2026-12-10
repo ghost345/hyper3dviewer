@@ -33,7 +33,7 @@ An image dropped onto a texture row in the Inspector replaces that texture; drop
 | V | Faces in the UV view on/off |
 | N | Pixelated textures (no filtering) |
 | O | AO: off → SSAO → RTAO (also the AO menu in the viewport header) |
-| 1–8 | Material / Checker / UV gradient / UDIM / Density / Custom / Clay / Distortion |
+| 1–8 | Material / Checker / UV gradient / UDIM / Density / Clay / Distortion / Custom |
 | W | Wireframe on the model |
 | Shift+Z | See-through wireframe display |
 | Numpad 1 / 3 / 7 (+Ctrl) | Front / right / top view (opposite side) |

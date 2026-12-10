@@ -4,14 +4,16 @@
  */
 import { HDRIS } from '../viewer';
 import { TexMode } from '../shaderPatch';
-import { $, ic, esc, openMenu, slider, el, type MenuItem } from './dom';
+import { $, ic, esc, openMenu, el, type MenuItem } from './dom';
 import { app, ui } from './state';
 
 export const MODES: [number, string, string][] = [
   [TexMode.Material, 'Material', 'm_material'], [TexMode.Checker, 'Checker', 'm_checker'], [TexMode.Gradient, 'UV gradient', 'm_gradient'],
-  [TexMode.Udim, 'UDIM', 'm_udim'], [TexMode.Density, 'Density', 'm_density'], [TexMode.User, 'Custom', 'm_custom'],
-  [TexMode.Clay, 'Clay', 'm_clay'], [TexMode.Distortion, 'Distortion', 'm_distortion'],
+  [TexMode.Udim, 'UDIM', 'm_udim'], [TexMode.Density, 'Density', 'm_density'], [TexMode.Clay, 'Clay', 'm_clay'],
+  [TexMode.Distortion, 'Distortion', 'm_distortion'], [TexMode.User, 'Custom', 'm_custom'],
 ];
+/** Key 1-8 of a texture mode: its position in the row. */
+export const modeKey = (m: number) => String(MODES.findIndex((x) => x[0] === m) + 1);
 export const MATVIEWS: [number, string][] = [
   [0, 'Shaded'], [1, 'Base color'], [2, 'Roughness'], [3, 'Metallic'], [4, 'Normal · world'], [9, 'Normal · tangent map'],
   [5, 'Ambient occlusion'], [6, 'Emissive'], [7, 'Alpha'], [8, 'UV'],
@@ -66,7 +68,6 @@ export function matViewMenu(anchor: HTMLElement) {
     items.push({ label: name, checked: v.matView === id, onClick: () => v.setMatView(id) });
     if (i === 0) items.push({ sep: true });
   });
-  items.push({ sep: true }, { label: 'Flip normal Y', key: 'green', checked: v.normalFlipY, title: 'Turn on if bumps look inverted', onClick: () => { v.setNormalFlipY(!v.normalFlipY); app.refresh(); } });
   openMenu(anchor, items, { width: 210 });
 }
 
@@ -74,26 +75,43 @@ function pickMenu<T>(anchor: HTMLElement, head: string, list: T[], cur: T, label
   openMenu(anchor, [{ head }, ...list.map((x) => ({ label: label(x), key: key?.(x), checked: x === cur, onClick: () => set(x) }))]);
 }
 
-export function overlaysMenu(anchor: HTMLElement) {
-  const v = app.viewer, ins = v.inspect;
+interface Overlay { id: string; label: string; icon: string; key?: string; on: boolean; toggle: () => void; html?: string }
+
+/** Overlay toggles that apply to the current view. They exist only here (toolbar buttons, or the menu when collapsed). */
+function overlays(): Overlay[] {
+  const v = app.viewer, ins = v.inspect, uv = v.view === 'uv';
   const sw = (a: string, b: string) => `<span class="sw2"><span style="background:${a}"></span><span style="background:${b}"></span></span>`;
-  const len = slider({ label: 'Length', min: 0.1, max: 5, step: 0.1, value: v.helperScale, fmtv: (x) => x.toFixed(1) + '×', onInput: (x) => v.setHelperScale(x) });
-  openMenu(anchor, [
-    { head: 'Mesh' },
-    { label: 'Wireframe on model', icon: 'o_wire', key: 'W', checked: v.wireOnModel, keepOpen: true, onClick: () => { v.setWire(!v.wireOnModel, v.wireInUV); app.refresh(); } },
-    { label: 'Skeleton', icon: 'armature', checked: ins.skeleton, keepOpen: true, onClick: () => app.setInspect('skeleton', !ins.skeleton) },
-    { label: 'Normals', html: sw('#5cd16a', '#5cd16a'), checked: ins.normals, keepOpen: true, onClick: () => app.setInspect('normals', !ins.normals) },
-    { label: 'Tangents', html: sw('#ff9a3d', '#ff9a3d'), checked: ins.tangents, keepOpen: true, onClick: () => app.setInspect('tangents', !ins.tangents) },
-    { el: len },
-    { sep: true }, { head: 'UV' },
-    { label: 'Seams · open borders', html: sw('#ffd23f', '#ff4fd8'), checked: ins.seams, keepOpen: true, onClick: () => app.setInspect('seams', !ins.seams) },
-    { label: 'Overlaps · flipped', html: sw('#ff4b3e', '#4682ff'), checked: ins.issues, keepOpen: true, onClick: () => app.setInspect('issues', !ins.issues) },
-    { label: 'Measure under cursor', icon: 'o_measure', checked: ui.measure, keepOpen: true, onClick: () => { ui.measure = !ui.measure; app.refresh(); } },
-    { sep: true }, { head: 'Viewport' },
-    { label: 'Floor grid', icon: 'o_grid', key: 'G', checked: ui.grid, keepOpen: true, onClick: () => app.setGrid(!ui.grid) },
-    { label: 'Navigation gizmo', icon: 'o_gizmo', checked: ui.gizmo, keepOpen: true, onClick: () => app.setGizmo(!ui.gizmo) },
-    { label: 'Legends', icon: 'info', checked: ui.legends, keepOpen: true, onClick: () => { ui.legends = !ui.legends; app.refresh(); } },
-  ], { width: 250 });
+  const list: Overlay[] = [];
+  if (!uv) list.push({ id: 'wire', label: 'Wireframe on model', icon: 'o_wire', key: 'W', on: v.wireOnModel, toggle: () => { v.setWire(!v.wireOnModel, v.wireInUV); app.refresh(); } });
+  list.push(
+    { id: 'seams', label: 'UV seams and open borders', icon: 'o_seams', on: ins.seams, toggle: () => app.setInspect('seams', !ins.seams), html: sw('#ffd23f', '#ff4fd8') },
+    { id: 'issues', label: 'Overlapping and flipped UVs', icon: 'o_overlap', on: ins.issues, toggle: () => app.setInspect('issues', !ins.issues), html: sw('#ff4b3e', '#4682ff') },
+  );
+  if (!uv) list.push(
+    { id: 'normals', label: 'Normals', icon: 'o_normals', on: ins.normals, toggle: () => app.setInspect('normals', !ins.normals), html: sw('#5cd16a', '#5cd16a') },
+    { id: 'tangents', label: 'Tangents', icon: 'o_normals', on: ins.tangents, toggle: () => app.setInspect('tangents', !ins.tangents), html: sw('#ff9a3d', '#ff9a3d') },
+    { id: 'skeleton', label: 'Skeleton', icon: 'armature', on: ins.skeleton, toggle: () => app.setInspect('skeleton', !ins.skeleton) },
+  );
+  list.push({ id: 'measure', label: 'Measure under cursor', icon: 'o_measure', on: ui.measure, toggle: () => { ui.measure = !ui.measure; app.refresh(); } });
+  return list;
+}
+
+/** Viewport settings menu. With `withToggles` it also carries the overlay toggles (collapsed header). */
+export function overlaysMenu(anchor: HTMLElement, withToggles = false) {
+  const uv = app.viewer.view === 'uv';
+  const items: MenuItem[] = [];
+  if (withToggles) {
+    items.push({ head: 'Overlays' });
+    for (const o of overlays()) items.push({ label: o.label, icon: o.html ? undefined : o.icon, html: o.html, key: o.key, checked: o.on, keepOpen: true, onClick: o.toggle });
+    items.push({ sep: true });
+  }
+  items.push({ head: 'Viewport' });
+  if (!uv) {
+    items.push({ label: 'Floor grid', icon: 'o_grid', key: 'G', checked: ui.grid, keepOpen: true, onClick: () => app.setGrid(!ui.grid) },
+      { label: 'Navigation gizmo', icon: 'o_gizmo', checked: ui.gizmo, keepOpen: true, onClick: () => app.setGizmo(!ui.gizmo) });
+  }
+  items.push({ label: 'Legends', icon: 'info', checked: ui.legends, keepOpen: true, onClick: () => { ui.legends = !ui.legends; app.refresh(); } });
+  openMenu(anchor, items, { width: withToggles ? 260 : 200 });
 }
 
 function aoMenu(anchor: HTMLElement) {
@@ -131,12 +149,6 @@ function contextControls(): HTMLElement[] {
   if (m === TexMode.Checker || m === TexMode.Udim) {
     return [lb('Scale'), dd(String(v.checkerScale), 'Checker scale', (e) => pickMenu(e.currentTarget as HTMLElement, 'Checker scale', CHECKER_SCALES, v.checkerScale, String, (x) => { v.setCheckerScale(x); app.refresh(); }), 'dd m')];
   }
-  if (m === TexMode.Density) {
-    return [
-      lb('Res'), dd(String(v.texRes), 'Texture resolution', (e) => pickMenu(e.currentTarget as HTMLElement, 'Texture resolution', RESOLUTIONS, v.texRes, (x) => x + ' px', (x) => app.setTexRes(x)), 'dd m'),
-      lb('Units'), dd(UNITS.find((u) => u[0] === v.units)?.[1] ?? '?', 'Scene units', (e) => pickMenu(e.currentTarget as HTMLElement, 'Scene units', UNITS.map((u) => u[0]), v.units, (x) => UNITS.find((u) => u[0] === x)![2], (x) => app.setUnits(x)), 'dd m'),
-    ];
-  }
   if (m === TexMode.User) {
     const t: any = v.userTex;
     const chip = btn('chip', ic('image') + `<span class="dl">${esc(t ? t.name : 'No texture')}</span>` + ic('chev', 'cv'), 'Custom texture', undefined, (e) =>
@@ -155,11 +167,6 @@ function contextControls(): HTMLElement[] {
     return [lb('Red at'), dd(v.distMax + '×', 'Stretch shown red', (e) => pickMenu(e.currentTarget as HTMLElement, 'Red at stretch', DIST_MAX, v.distMax, (x) => x + '×', (x) => v.setDistMax(x)), 'dd m')];
   }
   return [];
-}
-
-function overlayCount() {
-  const v = app.viewer, i = v.inspect;
-  return [v.wireOnModel, i.seams, i.issues, i.normals || i.tangents, i.skeleton].filter(Boolean).length;
 }
 
 function build(stage: number) {
@@ -200,10 +207,10 @@ function build(stage: number) {
   // 3. texture modes + context
   const ctx = contextControls();
   const modes = stage < 3
-    ? segIcons(MODES.map(([m, label, icon]) => ({ icon, label, key: String(m + 1), on: v.texMode === m, showLabel: v.texMode === m, onClick: () => app.setTexMode(m) })))
-    : btn('dd', ic(MODES.find((x) => x[0] === v.texMode)![2]) + `<span class="dl">${esc(modeName(v.texMode))}</span><span class="muted m" style="font-size:11px">${v.texMode + 1}</span>` + ic('chev', 'cv'),
+    ? segIcons(MODES.map(([m, label, icon]) => ({ icon, label, key: modeKey(m), on: v.texMode === m, showLabel: v.texMode === m, onClick: () => app.setTexMode(m) })))
+    : btn('dd', ic(MODES.find((x) => x[0] === v.texMode)![2]) + `<span class="dl">${esc(modeName(v.texMode))}</span><span class="muted m" style="font-size:11px">${modeKey(v.texMode)}</span>` + ic('chev', 'cv'),
         'Texture on model', '1–8', (e) => {
-          const items: MenuItem[] = [{ head: 'Texture on model' }, ...MODES.map(([m, label, icon]) => ({ label, icon, key: String(m + 1), checked: v.texMode === m, onClick: () => app.setTexMode(m) }))];
+          const items: MenuItem[] = [{ head: 'Texture on model' }, ...MODES.map(([m, label, icon]) => ({ label, icon, key: modeKey(m), checked: v.texMode === m, onClick: () => app.setTexMode(m) }))];
           if (stage >= 4) {
             items.push({ sep: true }, { head: 'Display' });
             if (uv) items.push({ label: 'Faces in UV view', key: 'V', checked: v.uvFaces, onClick: () => { v.setUVFaces(!v.uvFaces); app.refresh(); } },
@@ -220,34 +227,24 @@ function build(stage: number) {
   if (ctx.length && stage < 4) { g3.appendChild(el('span', 'gsep')); ctx.forEach((c) => g3.appendChild(c)); }
   h.appendChild(g3);
 
-  // 4. overlays
-  const ins = v.inspect;
+  // 4. overlays (only those that apply to this view) + viewport settings
+  const ovs = overlays();
   if (stage < 2) {
-    h.appendChild(grp(
-      btn('b' + (v.wireOnModel ? ' on' : ''), ic('o_wire'), 'Wireframe on model', 'W', () => { v.setWire(!v.wireOnModel, v.wireInUV); app.refresh(); }),
-      btn('b' + (ins.seams ? ' on' : ''), ic('o_seams'), 'UV seams and open borders', undefined, () => app.setInspect('seams', !ins.seams)),
-      btn('b' + (ins.issues ? ' on' : ''), ic('o_overlap'), 'Overlapping and flipped UVs', undefined, () => app.setInspect('issues', !ins.issues)),
-      btn('b' + (ins.normals || ins.tangents ? ' on' : ''), ic('o_normals'), 'Normals and tangents', undefined, () => {
-        const on = !(ins.normals || ins.tangents);
-        app.setInspect('normals', on);
-        app.setInspect('tangents', on);
-      }),
-      btn('b' + (ins.skeleton ? ' on' : ''), ic('armature'), 'Skeleton', undefined, () => app.setInspect('skeleton', !ins.skeleton)),
-      (() => { const b = btn('b', ic('chev', 'cv'), 'All overlays', undefined, (e) => overlaysMenu(e.currentTarget as HTMLElement)); b.style.minWidth = '16px'; b.style.padding = '0 2px'; return b; })(),
-    ));
+    const g = grp(...ovs.map((o) => btn('b' + (o.on ? ' on' : ''), ic(o.icon) + (o.id === 'tangents' ? '<span style="font-size:10px;margin-left:-2px">T</span>' : ''), o.label, o.key, o.toggle)));
+    const more = btn('b', ic('chev', 'cv'), 'Viewport settings', undefined, (e) => overlaysMenu(e.currentTarget as HTMLElement));
+    more.style.minWidth = '16px';
+    more.style.padding = '0 2px';
+    g.appendChild(more);
+    h.appendChild(g);
   } else {
-    const n = overlayCount();
-    h.appendChild(grp(btn('b tx' + (n ? ' on' : ''), ic('overlays') + (stage < 4 ? `<span>Overlays${n ? ' ' + n : ''}</span>` : n ? `<span>${n}</span>` : '') + ic('chev', 'cv'), 'Overlays', undefined, (e) => overlaysMenu(e.currentTarget as HTMLElement))));
+    const n = ovs.filter((o) => o.on).length;
+    h.appendChild(grp(btn('b tx' + (n ? ' on' : ''), ic('overlays') + (stage < 4 ? `<span>Overlays${n ? ' ' + n : ''}</span>` : n ? `<span>${n}</span>` : '') + ic('chev', 'cv'), 'Overlays', undefined, (e) => overlaysMenu(e.currentTarget as HTMLElement, true))));
   }
 
   h.appendChild(el('div', 'sp'));
 
   // 5./6. right side
   if (uv) {
-    if (v.uvChannels.length > 1 || stage < 3) {
-      const i = Math.max(0, v.uvChannels.indexOf(v.uvChannel));
-      h.appendChild(grp(dd(`UV ${i} · ${v.uvChannel}`, 'UV set', (e) => uvSetMenu(e.currentTarget as HTMLElement), 'dd flat')));
-    }
     h.appendChild(grp(btn('b', ic('frame'), 'Frame UVs', 'F', () => v.frame())));
   } else {
     const aoB = btn('b tx aod', ic('ao') + (stage < 1 ? '<span class="al"></span>' : '') + ic('chev', 'cv'), 'Ambient occlusion', 'O', (e) => aoMenu(e.currentTarget as HTMLElement));
