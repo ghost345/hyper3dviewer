@@ -380,6 +380,14 @@ function renderMatMaps() {
     r.append(n, b);
     el.appendChild(r);
   }
+  if (viewer.hasChangedMaps) {
+    const b = document.createElement('button');
+    b.className = 'wide';
+    b.textContent = 'Restore original textures';
+    b.title = `Put back the textures the file came with (${scope})`;
+    b.onclick = () => viewer.restoreOriginalMaps();
+    el.appendChild(b);
+  }
 }
 const chkFaces = $<HTMLInputElement>('chk-uv-faces'), chkNearest = $<HTMLInputElement>('chk-nearest');
 chkFaces.onchange = () => viewer.setUVFaces(chkFaces.checked);

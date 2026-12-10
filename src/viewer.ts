@@ -9,8 +9,7 @@ import { meshesOf, listUVChannels, selectUVChannel, uvBounds, computeUVStats, tr
 import type { Loaded } from './loaders';
 import { AOPipeline, type AOMode } from './ao';
 import { inspectMesh, disposeInspection, poseSeams, type MeshInspection, type UVIssueStats } from './inspect';
-import { VertexNormalsHelper } from 'three/examples/jsm/helpers/VertexNormalsHelper.js';
-import { VertexTangentsHelper } from 'three/examples/jsm/helpers/VertexTangentsHelper.js';
+import { PosedVectorsHelper } from './vectorsHelper';
 
 export interface CameraState { pos: number[]; target: number[] }
 export type MapSlot = 'map' | 'normalMap' | 'roughnessMap' | 'metalnessMap' | 'aoMap' | 'emissiveMap' | 'alphaMap' | 'bumpMap';
@@ -428,7 +427,7 @@ export class Viewer {
       const n = m.geometry.getAttribute('position').count;
       if (n > budget) continue;
       if (this.inspect.normals && m.geometry.getAttribute('normal')) {
-        const h = new VertexNormalsHelper(m, len, 0x31d17a);
+        const h = new PosedVectorsHelper(m, len, 'normal', 0x31d17a);
         h.userData.h3modelOnly = true;
         h.userData.h3dispose = true;
         h.userData.h3helper = true;
@@ -442,7 +441,7 @@ export class Viewer {
           try { g.computeTangents(); } catch { /* degenerate UVs */ }
         }
         if (g.getAttribute('tangent')) {
-          const h = new VertexTangentsHelper(m, len, 0xff5a3d);
+          const h = new PosedVectorsHelper(m, len, 'tangent', 0xff5a3d);
           h.userData.h3modelOnly = true;
           h.userData.h3dispose = true;
           h.userData.h3helper = true;
@@ -475,6 +474,7 @@ export class Viewer {
   /** Seams on skinned or morphed meshes follow the animation (CPU, seams only). */
   poseHelpers() {
     for (const h of this.helpers) {
+      if (h instanceof PosedVectorsHelper) { if (h.isAnimated) h.update(); continue; }
       const m = h.parent as THREE.Mesh | null;
       if (m && (h as THREE.LineSegments).isLineSegments && ((m as THREE.SkinnedMesh).isSkinnedMesh || m.morphTargetInfluences)) {
         poseSeams(h as THREE.LineSegments, m);
@@ -629,6 +629,39 @@ export class Viewer {
     for (const m of targets) for (const mat of Array.isArray(m.material) ? m.material : [m.material]) this.removeMap(mat, slot);
   }
 
+  /** Keeps the texture a slot had when the file was loaded, before the first change. */
+  private rememberOriginal(mat: THREE.Material, slot: string) {
+    const o = (mat.userData.h3orig ??= {}) as Record<string, THREE.Texture | null>;
+    if (!(slot in o)) o[slot] = (mat as any)[slot] ?? null;
+  }
+
+  /** True when materials of the selection (or all) have replaced or removed textures. */
+  get hasChangedMaps(): boolean {
+    const targets = this.selected.size ? [...this.selected] : this.meshes;
+    return targets.some((m) => (Array.isArray(m.material) ? m.material : [m.material]).some((mat) => mat.userData.h3orig && Object.keys(mat.userData.h3orig).length));
+  }
+
+  /** Puts back the textures the file came with (selection or all). */
+  restoreOriginalMaps() {
+    const targets = this.selected.size ? [...this.selected] : this.meshes;
+    for (const m of targets) for (const mat of Array.isArray(m.material) ? m.material : [m.material]) {
+      const o = mat.userData.h3orig as Record<string, THREE.Texture | null> | undefined;
+      if (!o) continue;
+      for (const [slot, t] of Object.entries(o)) {
+        const cur = (mat as any)[slot] as THREE.Texture | null;
+        if (cur && cur !== t) cur.dispose();
+        (mat as any)[slot] = t;
+      }
+      delete mat.userData.h3orig;
+      mat.needsUpdate = true;
+    }
+    this.applyFilter();
+    this.applyNormalFlip();
+    this.updateBackdrop();
+    this.dirty = true;
+    this.onChange();
+  }
+
   clearUserTexture() {
     this.userTex?.dispose();
     this.userTex = null;
@@ -643,6 +676,7 @@ export class Viewer {
   removeMap(mat: THREE.Material, slot: string) {
     const m = mat as any;
     if (!m[slot]) return;
+    this.rememberOriginal(mat, slot);
     m[slot] = null;
     mat.needsUpdate = true;
     this.updateBackdrop();
@@ -739,6 +773,7 @@ export class Viewer {
       const t = tex.clone();
       t.colorSpace = slot === 'map' || slot === 'emissiveMap' ? THREE.SRGBColorSpace : THREE.NoColorSpace;
       t.needsUpdate = true;
+      this.rememberOriginal(sm, slot);
       (sm as any)[slot] = t;
       if (slot === 'map') sm.color?.setRGB(1, 1, 1);
       if (slot === 'roughnessMap') sm.roughness = 1;
