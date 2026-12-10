@@ -348,6 +348,39 @@ checker.oninput = () => { viewer.setCheckerScale(+checker.value); $('checker-sca
 const uvSel = $<HTMLSelectElement>('uv-channel');
 uvSel.onchange = () => viewer.setUVChannel(uvSel.value);
 const chkWire = $<HTMLInputElement>('chk-wire'), chkWireUV = $<HTMLInputElement>('chk-wire-uv');
+$('chk-normflip').onchange = (e) => viewer.setNormalFlipY((e.target as HTMLInputElement).checked);
+$('btn-tex-clear').onclick = () => viewer.clearUserTexture();
+const helperLen = $<HTMLInputElement>('helper-len');
+helperLen.oninput = () => { $('helper-len-v').textContent = helperLen.value + '×'; viewer.setHelperScale(+helperLen.value); };
+const SLOT_LABEL: Record<string, string> = {
+  map: 'Base color', normalMap: 'Normal', roughnessMap: 'Roughness', metalnessMap: 'Metallic', aoMap: 'AO',
+  emissiveMap: 'Emissive', alphaMap: 'Opacity', bumpMap: 'Bump', displacementMap: 'Displacement', specularMap: 'Specular',
+  clearcoatMap: 'Clearcoat', clearcoatNormalMap: 'Clearcoat normal', transmissionMap: 'Transmission', sheenColorMap: 'Sheen', lightMap: 'Lightmap',
+};
+/** Textures in use (selection or all), each with a remove button. */
+function renderMatMaps() {
+  const el = $('mat-maps');
+  const list = viewer.mapsInUse();
+  const scope = viewer.selObject ? `“${viewer.selObject.name || 'selection'}”` : 'all objects';
+  el.innerHTML = '';
+  const hd = document.createElement('div');
+  hd.className = 'muted';
+  hd.textContent = list.length ? `Textures on ${scope}:` : `No textures on ${scope}. Drop an image on the model to add one.`;
+  el.appendChild(hd);
+  for (const it of list) {
+    const r = document.createElement('div');
+    r.className = 'row maprow';
+    const n = document.createElement('span');
+    n.textContent = SLOT_LABEL[it.slot] ?? it.slot;
+    n.title = it.names.join('\n');
+    const b = document.createElement('button');
+    b.textContent = 'Remove';
+    b.title = `Remove the ${n.textContent!.toLowerCase()} texture from ${scope}`;
+    b.onclick = () => { viewer.removeSlot(it.slot); renderMatMaps(); };
+    r.append(n, b);
+    el.appendChild(r);
+  }
+}
 const chkFaces = $<HTMLInputElement>('chk-uv-faces'), chkNearest = $<HTMLInputElement>('chk-nearest');
 chkFaces.onchange = () => viewer.setUVFaces(chkFaces.checked);
 chkNearest.onchange = () => viewer.setNearest(chkNearest.checked);
@@ -463,12 +496,15 @@ animTime.oninput = () => viewer.seek(+animTime.value);
 function animLoop() {
   const { t, dur } = viewer.animTime;
   if (dur > 0 && !scrubbing) {
-    animTime.value = String((t % dur) / dur);
+    animTime.value = String(Math.min(t, dur) / dur);
   }
   const st = viewer.aoStatus, aoEl = $('ao-status');
   if (aoEl.textContent !== st) aoEl.textContent = st;
   aoEl.hidden = !st;
-  $('anim-t').textContent = (dur > 0 ? (t % dur) : 0).toFixed(2) + ' s';
+  const cur = dur > 0 ? Math.min(t, dur).toFixed(2) : '0.00';
+  const len = dur.toFixed(2) + ' s';
+  if ($('anim-cur').textContent !== cur) $('anim-cur').textContent = cur;
+  if ($('anim-t').textContent !== len) $('anim-t').textContent = len;
   requestAnimationFrame(animLoop);
 }
 animLoop();
@@ -595,7 +631,10 @@ viewer.onChange = () => {
   showRow('row-checker', tm === TexMode.Checker || tm === TexMode.Udim);
   showRow('row-channels', tm === TexMode.User);
   showRow('btn-tex', tm === TexMode.User);
-  showRow('tex-info', tm === TexMode.User);
+  showRow('row-texinfo', tm === TexMode.User && !!viewer.userTex);
+  showRow('row-normflip', tm === TexMode.Material);
+  showRow('mat-maps', tm === TexMode.Material);
+  if (tm === TexMode.Material) renderMatMaps();
   const hints: Record<number, string> = {
     [TexMode.Gradient]: 'U → red, V → green, tile number in the middle of each tile.',
     [TexMode.Density]: 'Texel density vs. the median: blue = lower, red = higher.',

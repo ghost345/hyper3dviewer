@@ -19,6 +19,7 @@ export const U = {
   uWireColor: { value: new THREE.Color(0x111111) },
   uWireOpacity: { value: 1 },
   uMatView: { value: 0 },
+  uNormFlipY: { value: 0 },
 };
 
 /** Texture modes (keep in sync with the UI buttons). */
@@ -74,7 +75,7 @@ if ( uMatView > 0 ) {
   else if ( uMatView == 7 ) mv = vec3( diffuseColor.a );
   else if ( uMatView == 8 ) mv = vec3( fract( vUVv ), 0.0 );
   #ifdef USE_NORMALMAP
-  else if ( uMatView == 9 ) mv = texture2D( normalMap, vNormalMapUv ).rgb;
+  else if ( uMatView == 9 ) { mv = texture2D( normalMap, vNormalMapUv ).rgb; if ( uNormFlipY == 1 ) mv.g = 1.0 - mv.g; }
   #else
   else if ( uMatView == 9 ) mv = vec3( 0.5, 0.5, 1.0 );
   #endif
@@ -128,6 +129,7 @@ uniform int uChannel;
 uniform float uDensRef;
 uniform float uMorph;
 uniform int uMatView;
+uniform int uNormFlipY;
 varying vec2 vUVv;
 varying float vDens;
 varying float vStretch;

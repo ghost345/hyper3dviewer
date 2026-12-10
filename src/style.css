@@ -151,3 +151,7 @@ h3 { margin: 0 0 6px; font-size: 11px; text-transform: uppercase; letter-spacing
 .chip-x { border: 0; background: none; color: #c8ccd4; padding: 0 0 0 4px; margin: 0; font: inherit; cursor: pointer; opacity: 0.6; }
 .chip-x:hover { opacity: 1; color: #ff6b6b; }
 #side [hidden] { display: none !important; }
+#mat-maps { margin-top: 6px; }
+#mat-maps .maprow { margin-top: 3px; }
+#mat-maps .maprow button, #btn-tex-clear { padding: 1px 8px; font-size: 11px; }
+#anim-cur { min-width: 38px; text-align: right; font: 11px Consolas, monospace; }

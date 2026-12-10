@@ -91,9 +91,11 @@
             <option value="8">UV</option>
           </select>
         </label>
+        <label class="row" id="row-normflip" title="For DirectX-style normal maps (green channel pointing down)"><input type="checkbox" id="chk-normflip"> Flip normal map Y (DirectX)</label>
+        <div id="mat-maps"></div>
         <label class="row" id="row-nearest" title="Nearest-neighbour sampling: shows individual texels (N)"><input type="checkbox" id="chk-nearest"> Pixelated (no filtering) (N)</label>
         <button id="btn-tex" class="wide">Load texture…</button>
-        <div id="tex-info" class="muted"></div>
+        <div class="row" id="row-texinfo"><span id="tex-info" class="muted"></span><button id="btn-tex-clear" title="Unload the custom texture">Remove</button></div>
       </section>
 
       <section>
@@ -110,6 +112,7 @@
         <label class="row"><input type="checkbox" id="chk-issues"> <span class="sw" style="background:#ff2a2a"></span> overlaps <span class="sw" style="background:#3d7bff"></span> flipped</label>
         <label class="row"><input type="checkbox" id="chk-normals"> <span class="sw" style="background:#31d17a"></span> Normals</label>
         <label class="row"><input type="checkbox" id="chk-tangents"> <span class="sw" style="background:#ff5a3d"></span> Tangents</label>
+        <label class="row" id="row-helper-len">Normal / tangent length <input type="range" id="helper-len" min="0.1" max="5" step="0.1" value="1"><span id="helper-len-v">1×</span></label>
         <label class="row"><input type="checkbox" id="chk-skeleton"> Skeleton</label>
         <div id="insp-stats" class="stats"></div>
       </section>
@@ -162,8 +165,9 @@
     <div id="anim" hidden>
       <button id="anim-play" title="Space">▶</button>
       <select id="anim-clip"></select>
+      <span id="anim-cur" title="Current time">0.00</span>
       <input type="range" id="anim-time" min="0" max="1" step="0.0001" value="0">
-      <span id="anim-t">0.00</span>
+      <span id="anim-t" title="Clip length">0.00 s</span>
       <select id="anim-speed">
         <option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option>
       </select>

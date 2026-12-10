@@ -31,6 +31,9 @@ interface DocRT {
 
 export type ViewMode = 'model' | 'uv';
 
+const MAP_SLOTS = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap', 'alphaMap', 'bumpMap',
+  'displacementMap', 'specularMap', 'clearcoatMap', 'clearcoatNormalMap', 'transmissionMap', 'sheenColorMap', 'lightMap'];
+
 export const HDRIS = [
   { id: 'soft', name: 'Studio soft (procedural)', file: '', scene: softStudio },
   { id: 'contrast', name: 'Studio contrast (procedural)', file: '', scene: contrastStudio },
@@ -38,7 +41,6 @@ export const HDRIS = [
   { id: 'room', name: 'Room (procedural, bright)', file: '', scene: () => new RoomEnvironment() },
   { id: 'mono', name: 'Grey photo studio', file: 'hdri/monochrome_studio_02_1k.hdr' },
   { id: 'ferndale', name: 'Interior studio', file: 'hdri/ferndale_studio_04_1k.hdr' },
-  { id: 'overpass', name: 'City overcast', file: 'hdri/pedestrian_overpass_1k.hdr' },
   { id: 'quarry', name: 'Outdoor day', file: 'hdri/quarry_01_1k.hdr' },
   { id: 'night', name: 'Night', file: 'hdri/moonless_golf_1k.hdr' },
 ] as { id: string; name: string; file: string; scene?: () => THREE.Scene }[];
@@ -95,6 +97,9 @@ export class Viewer {
   constructor(canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    // glass (transmission) samples a copy of the scene: render it at ~2x on standard-DPI screens so
+    // what is seen through refracting surfaces stays sharp and antialiased
+    this.renderer.transmissionResolutionScale = Math.max(1, 2 / this.renderer.getPixelRatio());
     this.renderer.toneMapping = THREE.AgXToneMapping;
     this.renderer.toneMappingExposure = 1;
     this.camera = new THREE.PerspectiveCamera(40, 1, 0.01, 1000);
@@ -127,7 +132,7 @@ export class Viewer {
     this.scene.add(this.udimLines);
 
     // Texture plane: its own copy of the uniforms so it can show a different texture mode.
-    this.planeUniforms = { ...U, uTexMode: { value: TexMode.User }, uMorph: { value: 0 } };
+    this.planeUniforms = { ...U, uTexMode: { value: TexMode.User }, uMorph: { value: 0 }, uMatView: { value: 0 } };
     const pm = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, transparent: true, toneMapped: false });
     const pu = this.planeUniforms;
     pm.onBeforeCompile = (s) => {
@@ -263,6 +268,7 @@ export class Viewer {
     this.selObject = null;
     this.applyFaceVis();
     this.applyFilter();
+    this.applyNormalFlip();
     this.syncAO();
     this.updateWireVis();
     this.refreshInspection();
@@ -372,6 +378,12 @@ export class Viewer {
   inspect = { seams: false, issues: false, normals: false, tangents: false, skeleton: false };
   issueStats: UVIssueStats | null = null;
   private helpers: THREE.Object3D[] = [];
+  /** Length multiplier for the normal / tangent lines. */
+  helperScale = 1;
+  setHelperScale(k: number) {
+    this.helperScale = k;
+    if (this.inspect.normals || this.inspect.tangents) this.refreshInspection();
+  }
 
   setInspect(k: keyof Viewer['inspect'], v: boolean) {
     this.inspect[k] = v;
@@ -409,7 +421,7 @@ export class Viewer {
       this.issueStats = tot;
     }
     const b = this.bounds();
-    const len = b.getSize(new THREE.Vector3()).length() * 0.012;
+    const len = b.getSize(new THREE.Vector3()).length() * 0.012 * this.helperScale;
     let budget = 400_000; // vertices, keeps helpers cheap on dense meshes
     for (const m of this.meshes) {
       if (!m.visible) continue;
@@ -512,6 +524,7 @@ export class Viewer {
     this.updateWireVis();
     this.updateBackdrop();
     this.dirty = true;
+    this.onChange();
   }
 
   /** See-through wireframe display without surfaces. */
@@ -537,11 +550,13 @@ export class Viewer {
         mat.visible = !hide;
         // All faces of the flat layout lie in one plane: overlapping islands would z-fight.
         // Without the depth test they simply draw in a stable order.
+        // (depth func ALWAYS, not depthTest = false: WebGL skips depth writes without the test,
+        // and the texture backdrop behind the layout would then cover the faces)
         if (flat) {
-          if (mat.userData.h3depth === undefined) mat.userData.h3depth = mat.depthTest;
-          mat.depthTest = false;
+          if (mat.userData.h3depth === undefined) mat.userData.h3depth = mat.depthFunc;
+          mat.depthFunc = THREE.AlwaysDepth;
         } else if (mat.userData.h3depth !== undefined) {
-          mat.depthTest = mat.userData.h3depth;
+          mat.depthFunc = mat.userData.h3depth;
           delete mat.userData.h3depth;
         }
       }
@@ -576,6 +591,52 @@ export class Viewer {
       t.magFilter = f;
       t.needsUpdate = true;
     }
+  }
+
+  /** Flip the green channel of normal maps (DirectX-style maps). */
+  normalFlipY = false;
+  setNormalFlipY(v: boolean) {
+    this.normalFlipY = v;
+    this.applyNormalFlip();
+    this.dirty = true;
+  }
+
+  private applyNormalFlip() {
+    U.uNormFlipY.value = this.normalFlipY ? 1 : 0;
+    for (const m of this.meshes) {
+      for (const mat of Array.isArray(m.material) ? m.material : [m.material]) {
+        const sm = mat as THREE.MeshStandardMaterial;
+        if (!sm.normalScale) continue;
+        if (sm.userData.h3ny === undefined) sm.userData.h3ny = sm.normalScale.y;
+        sm.normalScale.y = sm.userData.h3ny * (this.normalFlipY ? -1 : 1);
+      }
+    }
+  }
+
+  /** Textures in use per slot, on the selection (or everything). */
+  mapsInUse(): { slot: string; count: number; names: string[] }[] {
+    const targets = this.selected.size ? [...this.selected] : this.meshes;
+    const by = new Map<string, Set<THREE.Texture>>();
+    for (const m of targets) for (const mat of Array.isArray(m.material) ? m.material : [m.material]) {
+      for (const k of MAP_SLOTS) { const t = (mat as any)[k]; if (t?.isTexture) { if (!by.has(k)) by.set(k, new Set()); by.get(k)!.add(t); } }
+    }
+    return [...by].map(([slot, set]) => ({ slot, count: set.size, names: [...set].map((t) => t.name || '(embedded)') }));
+  }
+
+  /** Removes the texture of a slot from the selection (or all materials). */
+  removeSlot(slot: string) {
+    const targets = this.selected.size ? [...this.selected] : this.meshes;
+    for (const m of targets) for (const mat of Array.isArray(m.material) ? m.material : [m.material]) this.removeMap(mat, slot);
+  }
+
+  clearUserTexture() {
+    this.userTex?.dispose();
+    this.userTex = null;
+    U.uUserTex.value = null;
+    if (this.texMode === TexMode.User) this.setTexMode(TexMode.Material);
+    this.updateBackdrop();
+    this.dirty = true;
+    this.onChange();
   }
 
   /** Removes a texture from a material slot. */
@@ -689,6 +750,7 @@ export class Viewer {
     }
     if (this.texMode !== TexMode.Material) this.setTexMode(TexMode.Material);
     this.applyFilter();
+    this.applyNormalFlip();
     this.updateBackdrop();
     this.dirty = true;
     this.onChange();
