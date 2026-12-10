@@ -528,10 +528,22 @@ export class Viewer {
   /** Surfaces are hidden in wireframe display, and in the UV view when "faces" is off. */
   uvFaces = true;
   private applyFaceVis() {
-    const hide = this.wireDisplay || (!this.uvFaces && this.view === 'uv' && U.uMorph.value > 0.999);
+    const flat = this.view === 'uv' && U.uMorph.value > 0.999;
+    const hide = this.wireDisplay || (!this.uvFaces && flat);
     for (const m of this.meshes) {
       const mats = Array.isArray(m.material) ? m.material : [m.material];
-      for (const mat of mats) mat.visible = !hide;
+      for (const mat of mats) {
+        mat.visible = !hide;
+        // All faces of the flat layout lie in one plane: overlapping islands would z-fight.
+        // Without the depth test they simply draw in a stable order.
+        if (flat) {
+          if (mat.userData.h3depth === undefined) mat.userData.h3depth = mat.depthTest;
+          mat.depthTest = false;
+        } else if (mat.userData.h3depth !== undefined) {
+          mat.depthTest = mat.userData.h3depth;
+          delete mat.userData.h3depth;
+        }
+      }
     }
   }
 

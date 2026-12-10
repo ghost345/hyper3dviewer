@@ -195,6 +195,11 @@ function openFileList(files: File[], pos?: { x: number; y: number }) {
   const image = files.find((f) => IMAGE_EXTS.includes(extOf(f.name)));
   const main = model ?? image;
   if (!main) return toast('Unsupported format: ' + files[0].name);
+  // An HDR/EXR dropped into the viewport becomes the environment
+  if (!model && image && pos && ['hdr', 'exr'].includes(extOf(image.name))) {
+    useHdri(image.name, map.get(image.name.toLowerCase())!);
+    return;
+  }
   // An image dropped onto an open model: ask which material slot it goes to
   if (!model && image && viewer.loaded && pos) {
     askSlot({ name: image.name, url: map.get(image.name.toLowerCase())!, files: map }, pos);
@@ -250,7 +255,10 @@ platform.onDrop?.((paths, hovering, pos) => {
   const model = paths.find((p) => MODEL_EXTS.includes(extOf(p)));
   const images = paths.filter((p) => IMAGE_EXTS.includes(extOf(p)));
   if (model) openPath(model);
-  else if (images.length && viewer.loaded && pos) {
+  else if (images.length && ['hdr', 'exr'].includes(extOf(images[0]))) {
+    useHdri(images[0].split(/[\\/]/).pop()!, platform.fileUrl(images[0]));
+    return;
+  } else if (images.length && viewer.loaded && pos) {
     const name = images[0].split(/[\\/]/).pop()!;
     askSlot({ name, url: platform.fileUrl(images[0]) }, pos);
     return;

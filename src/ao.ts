@@ -176,6 +176,9 @@ class RTAOPass extends Pass {
     });
     if (!vis.length) return;
     const gen = new StaticGeometryGenerator(vis);
+    // the generator also collects child meshes: drop wireframe and inspection overlays,
+    // they duplicate the surface and would double the work for every ray
+    gen.meshes = gen.meshes.filter((m: THREE.Mesh) => !m.userData.h3helper && !(m.material as any)?.wireframe);
     gen.attributes = ['position'];
     gen.useGroups = false;
     this.bvhGeo = gen.generate();
@@ -231,6 +234,8 @@ class RTAOPass extends Pass {
 export class AOPipeline {
   private composer: EffectComposer;
   private gtao: GTAOPass;
+  private gtaoHalf: GTAOPass;
+  private gtaoFull: GTAOPass;
   private gbuf: GBufferPass;
   private rt: RTAOPass;
   mode: AOMode = 'ssao';
@@ -242,9 +247,15 @@ export class AOPipeline {
     this.composer.addPass(new RenderPass(scene, camera));
     this.gbuf = new GBufferPass(scene, camera);
     this.composer.addPass(this.gbuf);
-    this.gtao = new GTAOPass(scene, camera, size.x, size.y, { depthTexture: this.gbuf.target.depthTexture!, normalTexture: this.gbuf.target.texture });
-    this.gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 4, rings: 2, samples: 8 });
-    this.composer.addPass(this.gtao);
+    const gb = { depthTexture: this.gbuf.target.depthTexture!, normalTexture: this.gbuf.target.texture };
+    // half resolution while the view moves, full resolution once it stops
+    this.gtaoHalf = new GTAOPass(scene, camera, size.x, size.y, gb);
+    this.gtaoHalf.updatePdMaterial({ lumaPhi: 10, depthPhi: 4, normalPhi: 4, radius: 3, rings: 2, samples: 8 });
+    this.gtaoFull = new GTAOPass(scene, camera, size.x, size.y, gb);
+    this.gtaoFull.updatePdMaterial({ lumaPhi: 10, depthPhi: 4, normalPhi: 4, radius: 4, rings: 2, samples: 16 });
+    this.composer.addPass(this.gtaoHalf);
+    this.composer.addPass(this.gtaoFull);
+    this.gtao = this.gtaoHalf;
     this.rt = new RTAOPass(this.gtao, camera);
     this.composer.addPass(this.rt);
     this.composer.addPass(new OutputPass());
@@ -260,14 +271,14 @@ export class AOPipeline {
     // the ray tracer runs at full resolution, but only while the view is still
     const pr = r.getPixelRatio();
     const w = Math.max(1, Math.round((s.x * pr) / 2)), h = Math.max(1, Math.round((s.y * pr) / 2));
-    this.gtao.setSize(w, h);
+    this.gtaoHalf.setSize(w, h);
   }
 
   private power = 1.6;
   /** Strength as an exponent on the AO term (1 = default). */
   setStrength(k: number) {
     this.power = 1.6 * k;
-    this.gtao.updateGtaoMaterial({ scale: this.power });
+    for (const g of [this.gtaoHalf, this.gtaoFull]) g.updateGtaoMaterial({ scale: this.power });
     this.rt.setPower(this.power);
   }
 
@@ -278,7 +289,11 @@ export class AOPipeline {
   /** World-space AO radius, derived from the model size. */
   setScale(sceneRadius: number) {
     const r = Math.max(sceneRadius, 1e-4);
-    this.gtao.updateGtaoMaterial({ radius: r * 0.15, thickness: r * 0.5, distanceExponent: 1, distanceFallOff: 1, scale: this.power, samples: 12 });
+    // thin thickness: only geometry close behind the surface occludes, which avoids dark halos
+    // around silhouettes in front of distant parts
+    const p = { radius: r * 0.08, thickness: r * 0.03, distanceExponent: 1.5, distanceFallOff: 1, scale: this.power };
+    this.gtaoHalf.updateGtaoMaterial({ ...p, samples: 8 });
+    this.gtaoFull.updateGtaoMaterial({ ...p, samples: 16 });
     this.rt.setRadius(r * 0.25);
     this.reset();
   }
@@ -295,7 +310,8 @@ export class AOPipeline {
   reset() { this.rt.frames = 0; }
 
   /** True while ray-traced AO still wants more frames. */
-  get accumulating() { return this.mode === 'rt' && !this.rt.converged && !this.rt.failed; }
+  get accumulating() { return this.lastMoving || (this.mode === 'rt' && !this.rt.converged && !this.rt.failed); }
+  private lastMoving = false;
 
   private lastView = new THREE.Matrix4();
   private lastProj = new THREE.Matrix4();
@@ -315,6 +331,11 @@ export class AOPipeline {
     const moving = this.cameraMoved(this.camera);
     if (moving || sceneChanged) this.rt.frames = 0;
     const rt = this.mode === 'rt' && !moving && !this.rt.failed;
+    this.lastMoving = moving;
+    this.gtaoHalf.enabled = moving;
+    this.gtaoFull.enabled = !moving;
+    this.gtao = moving ? this.gtaoHalf : this.gtaoFull;
+    (this.rt as any).gtao = this.gtao;
     this.rt.enabled = rt;
     // GTAO stays on for its G-buffer; it fades out as the traced AO fades in
     this.gtao.blendIntensity = rt ? 1 - this.rt.amount : 1;
@@ -324,7 +345,8 @@ export class AOPipeline {
   dispose() {
     this.rt.dispose();
     this.gbuf.dispose();
-    this.gtao.dispose();
+    this.gtaoHalf.dispose();
+    this.gtaoFull.dispose();
     this.composer.dispose();
   }
 }
