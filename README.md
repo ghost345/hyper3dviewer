@@ -1,8 +1,16 @@
 # Hyper3DViewer
 
-A fast 3D model and texture viewer for Windows (Tauri 2 + Three.js).
+<img src="src-tauri/icons/128x128.png" width="64" height="64" alt="">
 
-**Web version:** https://ghost345.github.io/hyper3dviewer/ — runs in the browser, nothing is uploaded: files are opened locally. Drop a model (with its textures and .bin/.mtl files, if any) or use Open.
+Fast 3D model and texture viewer for Windows. Early prototype.
+
+## Download
+
+**[Download Hyper3DViewer-win64.zip](https://github.com/ghost345/hyper3dviewer/releases/latest/download/Hyper3DViewer-win64.zip)** (Windows 10/11, 64-bit). Unzip it anywhere and run `hyper3dviewer.exe`; nothing to install. Prefer an installer (Start menu entry, uninstaller)? Use **[Hyper3DViewer-setup-x64.exe](https://github.com/ghost345/hyper3dviewer/releases/latest/download/Hyper3DViewer-setup-x64.exe)**. Earlier versions are on the [Releases](https://github.com/ghost345/hyper3dviewer/releases) page.
+
+**[Open in the browser](https://ghost345.github.io/hyper3dviewer/)**: the same viewer without installing anything (Chrome, Edge, Firefox or Safari with WebGL 2). Files are opened locally and never uploaded. Drop a model together with its textures and .bin/.mtl files, or use Open. The browser version has no file associations or Explorer previews, no previous/next file in the folder, and no UI scale.
+
+Windows may warn that the app is from an unknown publisher, since the exe is not code-signed: click "More info", then "Run anyway". The app uses Microsoft Edge WebView2, which Windows 10/11 already have.
 
 ## Features
 
@@ -67,7 +75,7 @@ npx tauri dev          # desktop (requires Rust)
 npx tauri build        # installer in src-tauri/target/release/bundle
 ```
 
-The Windows build (.exe, NSIS and MSI) runs in GitHub Actions on every push to `main`; the artifact `Hyper3DViewer-windows` is on the Actions tab. A `v*` tag publishes a release.
+The Windows build (.exe, NSIS and MSI) runs in GitHub Actions on every push to `main`; the artifact `Hyper3DViewer-windows` is on the Actions tab. Publishing a release on GitHub (tag `v*`) builds the app and attaches `Hyper3DViewer-win64.zip` (portable exe), `Hyper3DViewer-setup-x64.exe` (NSIS) and the MSI to it; the download links above always point to the latest release.
 
 HDRIs: Poly Haven (CC0). Third-party libraries: three.js (MIT), three-mesh-bvh (MIT), Spark (MIT), occt-import-js (LGPL-2.1), assimpjs (BSD-3), rhino3dm (MIT).
 
