@@ -2,6 +2,8 @@
 
 A fast 3D model and texture viewer for Windows (Tauri 2 + Three.js).
 
+**Web version:** https://ghost345.github.io/hyper3dviewer/ — runs in the browser, nothing is uploaded: files are opened locally. Drop a model (with its textures and .bin/.mtl files, if any) or use Open.
+
 ## Features
 
 - **Model formats:** glTF/GLB, FBX, OBJ+MTL, STL, PLY, DAE, 3DS, USD/USDA/USDC/USDZ, 3MF, VRML, VTK/VTP, PCD, XYZ, DRC, 3DM, LWO, AMF, OFF, BVH, G-code, KMZ, MD2, VOX;
@@ -68,6 +70,10 @@ npx tauri build        # installer in src-tauri/target/release/bundle
 The Windows build (.exe, NSIS and MSI) runs in GitHub Actions on every push to `main`; the artifact `Hyper3DViewer-windows` is on the Actions tab. A `v*` tag publishes a release.
 
 HDRIs: Poly Haven (CC0). Third-party libraries: three.js (MIT), three-mesh-bvh (MIT), Spark (MIT), occt-import-js (LGPL-2.1), assimpjs (BSD-3), rhino3dm (MIT).
+
+## Web version
+
+`.github/workflows/pages.yml` builds the same app with Vite on every push to `main` and deploys `dist/` to GitHub Pages (Settings → Pages → Source: **GitHub Actions**). In the browser there are no Windows-only features: file associations and Explorer previews, the custom window frame, UI scale, and previous/next file in the folder. Recent files list only shows names, since a browser can't reopen a file by path.
 
 ## Windows integration
 
