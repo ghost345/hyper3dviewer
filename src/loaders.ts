@@ -43,8 +43,11 @@ export function makeManager(src: Source, missing: string[] = []): THREE.LoadingM
   setTimeout(() => { if (!(mgr as any).h3started) done(); }, 0);
   mgr.onStart = () => ((mgr as any).h3started = true);
   if (src.files) {
+    const own = new Set(src.files.values());
     mgr.setURLModifier((url) => {
-      if (url.startsWith('blob:') || url.startsWith('data:')) return url;
+      // Relative names inside a dropped .gltf/.obj resolve against its blob: URL
+      // ("blob:origin/texture.png"), so only our own blob URLs pass through untouched.
+      if (url.startsWith('data:') || own.has(url)) return url;
       return src.files!.get(baseOf(url)) ?? url;
     });
   }
