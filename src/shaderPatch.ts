@@ -16,7 +16,7 @@ export const U = {
   uChannel: { value: 0 }, // 0 rgb, 1 r, 2 g, 3 b, 4 a
   uLabels: { value: null as THREE.Texture | null },
   uDensRef: { value: 1 },
-  uDistMax: { value: 2.8 }, // distortion ramp: red at this stretch
+  uDistMax: { value: 3 }, // distortion ramp: red at this stretch
   uWireColor: { value: new THREE.Color(0x111111) },
   uWireOpacity: { value: 1 },
   uMatView: { value: 0 },

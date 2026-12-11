@@ -75,7 +75,9 @@ export function initNav(onEnd: () => void) {
   }
   const g = $('gizmo') as unknown as SVGElement;
   dragTool(g, (dx, dy) => v.orbitBy(dx, dy), (e) => {
-    const a = (e.target as Element).closest('.ax') as SVGElement | null;
+    // pointer capture retargets pointerup to the <svg>, so hit-test the actual point
+    const hit = document.elementFromPoint(e.clientX, e.clientY);
+    const a = hit?.closest('.ax') as SVGElement | null;
     const items = (g as any)._items;
     if (a && items) v.viewAxis(items[+a.dataset.i!].dir);
   }, onEnd);

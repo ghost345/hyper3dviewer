@@ -4,7 +4,7 @@
  */
 import { HDRIS } from '../viewer';
 import { TexMode } from '../shaderPatch';
-import { $, ic, esc, openMenu, el, type MenuItem } from './dom';
+import { $, ic, esc, openMenu, el, slider, type MenuItem } from './dom';
 import { app, ui } from './state';
 
 export const MODES: [number, string, string][] = [
@@ -21,7 +21,7 @@ export const MATVIEWS: [number, string][] = [
 export const UNITS: [number, string, string][] = [[1, 'm', 'meters'], [0.01, 'cm', 'centimeters'], [0.001, 'mm', 'millimeters'], [0.0254, 'in', 'inches']];
 export const RESOLUTIONS = [512, 1024, 2048, 4096, 8192];
 const CHECKER_SCALES = [1, 2, 4, 8, 16, 32, 64];
-const DIST_MAX = [1.5, 2, 2.8, 4];
+const DIST_MAX = [1.5, 2, 3, 4];
 const CHANNELS = ['RGB', 'R', 'G', 'B', 'A'];
 
 const vh = () => $('vh');
@@ -80,21 +80,20 @@ interface Overlay { id: string; label: string; icon: string; key?: string; on: b
 /** Overlay toggles that apply to the current view. They exist only here (toolbar buttons, or the menu when collapsed). */
 function overlays(): Overlay[] {
   const v = app.viewer, ins = v.inspect, uv = v.view === 'uv';
-  const sw = (a: string, b: string) => `<span class="sw2"><span style="background:${a}"></span><span style="background:${b}"></span></span>`;
-  const list: Overlay[] = [];
-  if (!uv) list.push({ id: 'wire', label: 'Wireframe on model', icon: 'o_wire', key: 'W', on: v.wireOnModel, toggle: () => { v.setWire(!v.wireOnModel, v.wireInUV); app.refresh(); } });
-  list.push(
-    { id: 'seams', label: 'UV seams and open borders', icon: 'o_seams', on: ins.seams, toggle: () => app.setInspect('seams', !ins.seams), html: sw('#ffd23f', '#ff4fd8') },
-    { id: 'issues', label: 'Overlapping and flipped UVs', icon: 'o_overlap', on: ins.issues, toggle: () => app.setInspect('issues', !ins.issues), html: sw('#ff4b3e', '#4682ff') },
-  );
+  const list: Overlay[] = [
+    { id: 'seams', label: 'UV seams and open borders', icon: 'o_seams', on: ins.seams, toggle: () => app.setInspect('seams', !ins.seams) },
+    { id: 'issues', label: 'Overlapping and flipped UVs', icon: 'o_overlap', on: ins.issues, toggle: () => app.setInspect('issues', !ins.issues) },
+  ];
   if (!uv) list.push(
-    { id: 'normals', label: 'Normals', icon: 'o_normals', on: ins.normals, toggle: () => app.setInspect('normals', !ins.normals), html: sw('#5cd16a', '#5cd16a') },
-    { id: 'tangents', label: 'Tangents', icon: 'o_normals', on: ins.tangents, toggle: () => app.setInspect('tangents', !ins.tangents), html: sw('#ff9a3d', '#ff9a3d') },
+    { id: 'normals', label: 'Normals', icon: 'o_normals', on: ins.normals, toggle: () => app.setInspect('normals', !ins.normals) },
+    { id: 'tangents', label: 'Tangents', icon: 'o_normals', on: ins.tangents, toggle: () => app.setInspect('tangents', !ins.tangents) },
     { id: 'skeleton', label: 'Skeleton', icon: 'armature', on: ins.skeleton, toggle: () => app.setInspect('skeleton', !ins.skeleton) },
   );
   list.push({ id: 'measure', label: 'Measure under cursor', icon: 'o_measure', on: ui.measure, toggle: () => { ui.measure = !ui.measure; app.refresh(); } });
   return list;
 }
+/** The same pictogram on the toolbar and in the menu. */
+const ovIcon = (o: Overlay) => o.id === 'tangents' ? `<span class="ovi">${ic(o.icon)}<span class="tmark">T</span></span>` : ic(o.icon);
 
 /** Viewport settings menu. With `withToggles` it also carries the overlay toggles (collapsed header). */
 export function overlaysMenu(anchor: HTMLElement, withToggles = false) {
@@ -102,8 +101,15 @@ export function overlaysMenu(anchor: HTMLElement, withToggles = false) {
   const items: MenuItem[] = [];
   if (withToggles) {
     items.push({ head: 'Overlays' });
-    for (const o of overlays()) items.push({ label: o.label, icon: o.html ? undefined : o.icon, html: o.html, key: o.key, checked: o.on, keepOpen: true, onClick: o.toggle });
+    for (const o of overlays()) items.push({ label: o.label, html: ovIcon(o), key: o.key, checked: o.on, keepOpen: true, onClick: o.toggle });
     items.push({ sep: true });
+  }
+  const ins = app.viewer.inspect;
+  if (!uv && (ins.normals || ins.tangents)) {
+    const v = app.viewer;
+    items.push({ head: ins.normals && ins.tangents ? 'Normals and tangents' : ins.normals ? 'Normals' : 'Tangents' },
+      { el: slider({ label: 'Length', min: 0.1, max: 5, step: 0.1, value: v.helperScale, fmtv: (x) => x.toFixed(1) + '×', onInput: (x) => v.setHelperScale(x) }) },
+      { sep: true });
   }
   items.push({ head: 'Viewport' });
   if (!uv) {
@@ -201,7 +207,8 @@ function build(stage: number) {
     : [segIcons([
         { icon: 'shaded', label: 'Shaded', on: !v.wireDisplay, showLabel: false, onClick: () => v.setWireDisplay(false) },
         { icon: 'wiredisp', label: 'See-through wireframe', key: 'Shift+Z', on: v.wireDisplay, showLabel: false, onClick: () => v.setWireDisplay(true) },
-      ])];
+      ]), el('span', 'gsep'),
+      btn('b' + (v.wireOnModel ? ' on' : ''), ic('o_wire'), 'Wireframe on model', 'W', () => { v.setWire(!v.wireOnModel, v.wireInUV); app.refresh(); })];
   if (stage < 4) h.appendChild(grp(...display));
 
   // 3. texture modes + context
@@ -216,7 +223,8 @@ function build(stage: number) {
             if (uv) items.push({ label: 'Faces in UV view', key: 'V', checked: v.uvFaces, onClick: () => { v.setUVFaces(!v.uvFaces); app.refresh(); } },
               { label: 'Wireframe in UV view', checked: v.wireInUV, onClick: () => { v.setWire(v.wireOnModel, !v.wireInUV); app.refresh(); } });
             else items.push({ label: 'Shaded', checked: !v.wireDisplay, onClick: () => v.setWireDisplay(false) },
-              { label: 'See-through wireframe', key: 'Shift+Z', checked: v.wireDisplay, onClick: () => v.setWireDisplay(true) });
+              { label: 'See-through wireframe', key: 'Shift+Z', checked: v.wireDisplay, onClick: () => v.setWireDisplay(true) },
+              { label: 'Wireframe on model', key: 'W', checked: v.wireOnModel, onClick: () => { v.setWire(!v.wireOnModel, v.wireInUV); app.refresh(); } });
             if (v.texMode === TexMode.Material) {
               items.push({ sep: true }, { head: 'Material channel' }, ...MATVIEWS.map(([id, name]) => ({ label: name, checked: v.matView === id, onClick: () => v.setMatView(id) })));
             }
@@ -230,7 +238,7 @@ function build(stage: number) {
   // 4. overlays (only those that apply to this view) + viewport settings
   const ovs = overlays();
   if (stage < 2) {
-    const g = grp(...ovs.map((o) => btn('b' + (o.on ? ' on' : ''), ic(o.icon) + (o.id === 'tangents' ? '<span style="font-size:10px;margin-left:-2px">T</span>' : ''), o.label, o.key, o.toggle)));
+    const g = grp(...ovs.map((o) => btn('b' + (o.on ? ' on' : ''), ovIcon(o), o.label, o.key, o.toggle)));
     const more = btn('b', ic('chev', 'cv'), 'Viewport settings', undefined, (e) => overlaysMenu(e.currentTarget as HTMLElement));
     more.style.minWidth = '16px';
     more.style.padding = '0 2px';

@@ -389,8 +389,8 @@ input { font: inherit; }
 .mi:hover .k { color: rgba(255,255,255,.85); }
 .mi .ck { width: 14px; flex: none; color: var(--h3d-accent-text); }
 .mi:hover .ck { color: #fff; }
-.mi .sw2 { width: 14px; display: flex; gap: 2px; flex: none; }
-.mi .sw2 span { width: 6px; height: 10px; border-radius: 1px; }
+.ovi { position: relative; display: inline-flex; flex: none; }
+.tmark { position: absolute; right: -4px; bottom: -3px; font-size: 9px; font-weight: 600; line-height: 1; }
 .mh { font-size: 11px; font-weight: 600; color: var(--h3d-text-3); padding: 6px 8px 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ms { height: 1px; background: var(--h3d-border); margin: 4px 2px; }
 .menu .fr { padding: 0 8px 0 30px; min-height: 26px; }
@@ -414,3 +414,4 @@ input { font: inherit; }
 @container vp (max-width: 520px) {
   .legs { width: calc(100% - 24px); }
 }
+.menu .fr { padding: 3px 10px 5px; min-width: 220px; }

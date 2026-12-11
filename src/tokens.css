@@ -46,7 +46,7 @@
   --h3d-bone: #e8e8e8;
   /* density: log2(density / median) from -1 to +1 */
   --h3d-ramp-density: linear-gradient(90deg, #3d6dff 0%, #8fb0ff 25%, #ececec 50%, #ff9a8c 75%, #ff4b3e 100%);
-  /* distortion: stretch 1.0x .. 2.8x and above */
+  /* distortion: stretch 1.0x .. 3x and above */
   --h3d-ramp-distortion: linear-gradient(90deg, #3d6dff 0%, #33c3b0 33.3%, #ffd23f 66.6%, #ff4b3e 100%);
 
   /* type */

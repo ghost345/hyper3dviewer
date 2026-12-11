@@ -10,7 +10,7 @@ A fast 3D model and texture viewer for Windows (Tauri 2 + Three.js).
 - **Image formats:** PNG, JPG, WEBP, AVIF, BMP, TGA, TIFF, HDR, EXR, DDS, KTX2.
 - **Textures:** on the model and in the UV view (texture under the layout; without a model, just the image with pan/zoom and a checkerboard for alpha), RGB/R/G/B/A channels, pixelated (unfiltered) mode.
 - **UVs:** UV set selection, animated model ↔ layout morph (ZBrush style), UDIM tile grid.
-- **UV diagnostics:** checker, coordinate gradient (U→R, V→G), per-UDIM colors with tile numbers, texel density heatmap, distortion map (blue = none, red at an adjustable stretch, 2.8× by default), legends on the viewport.
+- **UV diagnostics:** checker, coordinate gradient (U→R, V→G), per-UDIM colors with tile numbers, texel density heatmap, distortion map (blue = none, red at an adjustable stretch, 3× by default), legends on the viewport.
 - **UV scale:** px/m for the chosen resolution, "1 tile = N m", per object, measure under the cursor (in the model and UV views).
 - **Lighting:** procedural studios, neutral HDRIs (Poly Haven, CC0), your own .hdr/.exr, neutral white balance, background, exposure, rotation.
 - **Ambient occlusion:** screen-space (GTAO) or ray-traced against a BVH, refined progressively while the camera is still.
@@ -33,10 +33,12 @@ An image dropped onto a texture row in the Inspector replaces that texture; drop
 | V | Faces in the UV view on/off |
 | N | Pixelated textures (no filtering) |
 | O | AO: off → SSAO → RTAO (also the AO menu in the viewport header) |
-| 1–8 | Material / Checker / UV gradient / UDIM / Density / Clay / Distortion / Custom |
+| 1–8 (top row) | Material / Checker / UV gradient / UDIM / Density / Clay / Distortion / Custom |
 | W | Wireframe on the model |
 | Shift+Z | See-through wireframe display |
 | Numpad 1 / 3 / 7 (+Ctrl) | Front / right / top view (opposite side) |
+| Numpad 2 / 4 / 6 / 8, 9 | Orbit by 15°, jump to the other side |
+| Numpad + / − | Zoom |
 | Numpad . | Frame selection |
 | G | Floor grid |
 | F / Home | Frame all |

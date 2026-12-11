@@ -312,13 +312,36 @@ async function pickOpen() {
 }
 $('btn-open').onclick = pickOpen;
 $('file-input').onchange = (e) => { openFileList([...((e.target as HTMLInputElement).files ?? [])]); (e.target as HTMLInputElement).value = ''; };
-async function pickTexture() {
+/** Custom texture: first ask where it goes (a material channel or Custom preview), then open the file dialog. */
+let texTarget: MapSlot | 'custom' = 'custom';
+function pickTexture() {
+  const anchor = document.querySelector<HTMLElement>('#vh [data-tip="Custom"], #vh [data-tip="Custom texture"]');
+  const r = (anchor ?? $('vp')).getBoundingClientRect();
+  const pos = anchor ? { x: r.left, y: r.bottom + 4 } : { x: r.left + r.width / 2 - 140, y: r.top + 60 };
+  const target = viewer.selObject ? `“${viewer.selObject.name || 'selection'}”` : 'all materials';
+  const items: MenuItem[] = [{ head: 'Custom texture goes to' },
+    { label: 'Custom view only (RGB / R / G / B / A)', icon: 'm_custom', onClick: () => openTexDialog('custom') },
+    { sep: true }, { head: `Material channel · ${target}` }];
+  for (const [slot, label] of DROP_SLOTS) items.push({ label, disabled: !viewer.loaded, onClick: () => openTexDialog(slot as MapSlot) });
+  openMenu(pos, items, { width: 280 });
+}
+async function openTexDialog(to: MapSlot | 'custom') {
+  texTarget = to;
   if (platform.pickFiles) {
     const p = await platform.pickFiles(IMAGE_EXTS);
-    if (p) openSource({ name: p.split(/[\\/]/).pop()!, url: platform.fileUrl(p) }, p, !viewer.loaded);
+    if (p) useTexFile({ name: p.split(/[\\/]/).pop()!, url: platform.fileUrl(p) }, p);
   } else $('tex-input').click();
 }
-$('tex-input').onchange = (e) => { openFileList([...((e.target as HTMLInputElement).files ?? [])]); (e.target as HTMLInputElement).value = ''; };
+function useTexFile(src: Source, path: string | null) {
+  if (texTarget === 'custom') { openSource(src, path, !viewer.loaded); return; }
+  if (viewer.texMode !== TexMode.Material) { viewer.setTexMode(TexMode.Material); saveActive(); }
+  assignTexture(src, texTarget);
+}
+$('tex-input').onchange = (e) => {
+  const f = (e.target as HTMLInputElement).files?.[0];
+  if (f) useTexFile({ name: f.name, url: URL.createObjectURL(f) }, null);
+  (e.target as HTMLInputElement).value = '';
+};
 
 // browser drag & drop (Tauri delivers native paths through platform.onDrop)
 const drop = $('drop');
@@ -634,7 +657,7 @@ function toggleHelp() {
     ['Ctrl+O', 'Open file'], ['Ctrl+W', 'Close tab'], ['Ctrl+Tab', 'Next tab'], ['← → PgUp PgDn', 'Previous / next file in folder'],
     ['M / U', 'Model / UV view'], ['1–8', 'Texture modes'], ['Shift+Z', 'See-through wireframe'], ['W', 'Wireframe on model'],
     ['V', 'Faces in UV view'], ['N', 'Pixelated texture filtering'], ['O', 'AO off / SSAO / RTAO'], ['G', 'Floor grid'],
-    ['F / Home', 'Frame all'], ['Numpad 1 3 7', 'Front / right / top (Ctrl: opposite)'], ['Numpad .', 'Frame selection'], ['I / Shift+I', 'Isolate / show all'],
+    ['F / Home', 'Frame all'], ['Numpad 1 3 7', 'Front / right / top (Ctrl: opposite)'], ['Numpad 2 4 6 8 / 9', 'Orbit 15° / other side'], ['Numpad + −', 'Zoom'], ['Numpad .', 'Frame selection'], ['I / Shift+I', 'Isolate / show all'],
     ['Esc', 'Deselect, close menu'], ['H', 'Hide panels'], ['Ctrl+F', 'Filter objects'], ['Space', 'Play / pause'],
     [', .', 'Previous / next frame'], ['Shift+, Shift+.', 'First / last frame'], ['L', 'Loop animation'], ['Ctrl+= Ctrl+− Ctrl+0', 'UI scale'],
     ['LMB / MMB', 'Orbit'], ['Shift+MMB', 'Pan'], ['Wheel / Ctrl+MMB', 'Zoom'], ['F1', 'This list'],
@@ -846,6 +869,12 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (e.code === 'NumpadDecimal') { if (viewer.selObject) viewer.frameObject(viewer.selObject); else viewer.frame(); e.preventDefault(); return; }
+  // the numpad is for the camera only (Blender-style): orbit in 15° steps, 9 = opposite side, +/- zoom
+  const orb: Record<string, [number, number]> = { Numpad4: [-1, 0], Numpad6: [1, 0], Numpad8: [0, -1], Numpad2: [0, 1] };
+  if (orb[e.code]) { viewer.orbitStep(orb[e.code][0] * 15, orb[e.code][1] * 15); e.preventDefault(); return; }
+  if (e.code === 'Numpad9') { viewer.orbitStep(180, 0); e.preventDefault(); return; }
+  if (e.code === 'NumpadAdd' || e.code === 'NumpadSubtract') { viewer.zoomBy(e.code === 'NumpadAdd' ? -40 : 40); e.preventDefault(); return; }
+  if (e.code.startsWith('Numpad')) return;
   if (e.ctrlKey || e.altKey || e.metaKey) return;
   if (e.code === 'Comma') { if (e.shiftKey) anim.first(); else anim.prev(); e.preventDefault(); return; }
   if (e.code === 'Period') { if (e.shiftKey) anim.last(); else anim.next(); e.preventDefault(); return; }
@@ -863,9 +892,8 @@ window.addEventListener('keydown', (e) => {
   else if (k === 'h') { layout.hidden = !layout.hidden; if (layout.hidden) layout.drawer = null; applyLayout(); $('legs').hidden = layout.hidden; }
   else if (k === 'i') { if (e.shiftKey) tree.showAll(); else tree.isolateSelected(); }
   else if (k === ' ') { e.preventDefault(); viewer.togglePlay(); }
-  else if (k >= '1' && k <= '8') {
-    const m = MODES[+k - 1][0];
-    if (m === TexMode.User && !viewer.userTex) return;
+  else if (/^Digit[1-8]$/.test(e.code)) {
+    const m = MODES[+e.code.slice(5) - 1][0];
     setTexMode(m);
   } else if (k === 'arrowright' || k === 'pagedown') step(1);
   else if (k === 'arrowleft' || k === 'pageup') step(-1);

@@ -199,7 +199,7 @@ function renderUV(body: HTMLElement) {
     const tiles = [...s.total.tiles].sort((a, b) => a - b);
     const g = el('div', 'kg');
     g.style.paddingTop = '2px';
-    g.innerHTML = [['Median', fmtInt(pxm(s.median))], ['Average', fmtInt(pxm(s.total.ratio))], ['1 tile', fmt(u / s.median) + ' m'], ['UDIM', tiles.length > 3 ? tiles.slice(0, 2).join(' · ') + ' …' : tiles.join(' · ') || '—']]
+    g.innerHTML = [['Median', fmtInt(pxm(s.median)) + ' px/m'], ['Average', fmtInt(pxm(s.total.ratio)) + ' px/m'], ['1 tile', fmt(u / s.median) + ' m'], ['UDIM', tiles.length > 3 ? tiles.slice(0, 2).join(' · ') + ' …' : tiles.join(' · ') || '—']]
       .map(([k, val]) => `<div><span class="k">${k}</span><span class="v" title="${esc(tiles.join(', '))}">${esc(val)}</span></div>`).join('');
     body.appendChild(g);
     if (s.meshes.length > 1) {
@@ -225,10 +225,6 @@ function renderUV(body: HTMLElement) {
 
   // overlay toggles live in the viewport header; here only their parameters and results, while they are on
   const ins = v.inspect;
-  if ((ins.normals || ins.tangents) && v.view === 'model') {
-    body.appendChild(section('o_normals', ins.normals && ins.tangents ? 'Normals and tangents' : ins.normals ? 'Normals' : 'Tangents'));
-    body.appendChild(slider({ label: 'Length', min: 0.1, max: 5, step: 0.1, value: v.helperScale, fmtv: (x) => x.toFixed(1) + '×', onInput: (x) => v.setHelperScale(x) }));
-  }
   const st = v.issueStats;
   if (st && (ins.seams || ins.issues)) {
     body.appendChild(section('o_seams', 'UV inspection', 'whole file'));
@@ -269,7 +265,7 @@ function renderLight(body: HTMLElement) {
   bf.appendChild(bs);
   body.appendChild(bf);
   body.appendChild(slider({ label: 'Exposure', min: -3, max: 3, step: 0.05, value: ui.exposure, fmtv: (x) => (x >= 0 ? '+' : '') + x.toFixed(1) + ' EV', onInput: (x) => { ui.exposure = x; v.setExposure(x); } }));
-  body.appendChild(slider({ label: 'Rotation', min: 0, max: 360, step: 1, value: ui.envRot, fmtv: (x) => Math.round(x) + '°', onInput: (x) => { ui.envRot = x; v.setEnvRotation(x); } }));
+  body.appendChild(slider({ label: 'Rotation', min: -180, max: 180, step: 1, value: ui.envRot, fmtv: (x) => Math.round(x) + '°', onInput: (x) => { ui.envRot = x; v.setEnvRotation(x); } }));
   body.appendChild(slider({ label: 'AO strength', min: 0.25, max: 3, step: 0.05, value: v.aoStrength, fmtv: (x) => x.toFixed(2), onInput: (x) => v.setAOStrength(x) }));
   body.appendChild(option('Neutral white balance', v.neutralEnv, async (x) => { await v.setNeutralEnv(x); renderInspector(); }));
 }

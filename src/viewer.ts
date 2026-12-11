@@ -855,6 +855,15 @@ export class Viewer {
     this.controls.update();
   }
 
+  orbitStep(degH: number, degV: number) {
+    if (this.view === 'uv') return;
+    this.dropCamOverride();
+    this.controls.rotateLeft((-degH * Math.PI) / 180);
+    this.controls.rotateUp((-degV * Math.PI) / 180);
+    this.controls.update();
+    this.dirty = true;
+  }
+
   zoomBy(dy: number) {
     this.dropCamOverride();
     const k = Math.pow(1.01, Math.abs(dy));
@@ -1115,7 +1124,7 @@ export class Viewer {
     this.dirty = true;
   }
 
-  distMax = 2.8;
+  distMax = 3;
   setDistMax(v: number) {
     this.distMax = v;
     U.uDistMax.value = v;
@@ -1337,10 +1346,22 @@ export class Viewer {
   }
 
   // ---------------------------------------------------------------- loop
+  private lastCam = new THREE.Vector3(); private lastTgt = new THREE.Vector3(); private lastQuat = new THREE.Quaternion();
   private tick() {
     const dt = (this.clock.update(), this.clock.getDelta());
     let busy = false;
     if (this.controls.update()) busy = true;
+    // OrbitControls reports a change only past an absolute 1e-3 displacement, which is
+    // several percent of a tiny model (BoomBox is 2 cm): compare relative to the view distance
+    {
+      const c = this.camera.position, t = this.controls.target, q = this.camera.quaternion;
+      const eps = Math.max(c.distanceTo(t), 1e-9) * 1e-5;
+      if (c.distanceTo(this.lastCam) > eps || t.distanceTo(this.lastTgt) > eps || 1 - Math.abs(q.dot(this.lastQuat)) > 1e-10) {
+        this.lastCam.copy(c); this.lastTgt.copy(t); this.lastQuat.copy(q);
+        busy = true;
+        this.dirty = true;
+      }
+    }
     if (U.uMorph.value !== this.morphTo) {
       const k = Math.min(1, (performance.now() - this.morphStart) / this.morphDur);
       U.uMorph.value = this.morphFrom + (this.morphTo - this.morphFrom) * ease(k);
