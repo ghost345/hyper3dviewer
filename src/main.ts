@@ -819,6 +819,13 @@ initHover(() => renderStatus());
 
 // FPS indicator (Settings > Viewport): frames actually drawn; the viewport renders only on change
 let fpsT = performance.now(), fpsN = 0, fpsMs = 0;
+// which GPU the WebView really uses (hybrid laptops may hand WebView2 the integrated one)
+const gpuName = (() => {
+  const gl = viewer.renderer.getContext();
+  const ext = gl.getExtension('WEBGL_debug_renderer_info');
+  const raw = String(ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER));
+  return raw.replace(/^ANGLE \([^,]*,\s*/, '').split(/ \(0x| Direct3D|, /)[0].trim();
+})();
 function updateFps() {
   const box = $('fps');
   box.hidden = !prefs.fps || !viewer.loaded && active?.kind !== 'image';
@@ -828,6 +835,7 @@ function updateFps() {
   fpsT = now; fpsN = viewer.renderCount; fpsMs = viewer.renderMs;
   if (box.hidden) return;
   box.innerHTML = n ? `<b>${Math.round(n / dt)}</b> fps<span class="muted"> · ${(ms / n).toFixed(1)} ms</span>` : `<b>idle</b><span class="muted"> · renders on change</span>`;
+  box.innerHTML += `<div class="muted">${gpuName.replace(/[<&]/g, '')}</div>`;
 }
 
 function frameLoop() {
