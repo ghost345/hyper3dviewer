@@ -154,6 +154,7 @@ function renderTabs() {
     (t.querySelector('.tl') as HTMLElement).onclick = () => activate(d);
     (t.querySelector('.tx') as HTMLElement).onclick = () => closeDoc(d);
     t.onauxclick = (e) => { if (e.button === 1) closeDoc(d); };
+    t.oncontextmenu = (e) => { e.preventDefault(); tabMenu(d, e); };
     (t as any)._doc = d;
     box.appendChild(t);
   }
@@ -179,6 +180,40 @@ function fitTabs() {
   more.innerHTML = `<span>+${hiddenDocs.length}</span>` + ic('chev', 'cv');
   more.setAttribute('aria-label', `${hiddenDocs.length} more open files`);
   more.onclick = () => openMenu(more, hiddenDocs.map((d) => ({ label: d.name, icon: d.kind === 'image' ? 'image' : 'file3d', onClick: () => activate(d) })), { width: 240 });
+}
+
+function tabMenu(d: Doc, e: MouseEvent) {
+  openMenu({ x: e.clientX, y: e.clientY }, [
+    { label: 'Refresh tab', icon: 'restore', key: platform.isDesktop ? 'F5' : undefined, onClick: () => reloadDoc(d) },
+    { label: 'Copy path', icon: 'link', disabled: !d.path, title: d.path ? undefined : 'Files dropped into the browser have no path', onClick: () => navigator.clipboard.writeText(d.path!).then(() => toast('Path copied', true), () => toast('Cannot copy to the clipboard')) },
+    { sep: true },
+    { label: 'Close', key: 'Ctrl+W', onClick: () => closeDoc(d) },
+    { label: 'Close all tabs', disabled: !docs.length, onClick: closeAll },
+  ], { width: 200 });
+}
+
+function closeAll() {
+  saveActive();
+  for (const d of [...docs]) closeDoc(d, false);
+  viewer.clear();
+  tree.build(null);
+  currentPath = null;
+  document.title = 'Hyper3DViewer';
+  renderTabs();
+  refresh();
+}
+
+/** Load the tab's file again in place (same position in the tab bar, same view state). */
+function reloadDoc(d: Doc) {
+  const i = docs.indexOf(d);
+  if (i < 0) return;
+  if (d === active) saveActive();
+  const src = d.src;
+  d.src = { ...src, files: undefined }; // keep blob URLs alive for the new tab
+  closeDoc(d, false);
+  void openSource(src, d.path, d.kind === 'image');
+  const nd = docs[docs.length - 1];
+  if (nd && nd !== d) { docs.splice(docs.length - 1, 1); docs.splice(i, 0, nd); renderTabs(); }
 }
 
 function cycleTab(dir: 1 | -1) {
@@ -906,6 +941,13 @@ frameLoop();
   });
 }
 
+// no browser context menu (Back, Refresh, Save as, Print…); text fields keep theirs for copy/paste
+window.addEventListener('contextmenu', (e) => {
+  const t = e.target as HTMLElement;
+  if (t.closest('input, textarea')) return;
+  e.preventDefault();
+});
+
 // ------------------------------------------------------------------ hotkeys
 const AO_MODES = ['off', 'ssao', 'rt'] as const;
 window.addEventListener('keydown', (e) => {
@@ -915,6 +957,8 @@ window.addEventListener('keydown', (e) => {
   if (e.ctrlKey && k === 'o') { e.preventDefault(); pickOpen(); return; }
   if (e.ctrlKey && e.key === 'Tab') { e.preventDefault(); cycleTab(e.shiftKey ? -1 : 1); return; }
   if (e.ctrlKey && k === 'w') { e.preventDefault(); if (active) closeDoc(active); return; }
+  // desktop: F5 refreshes the current tab instead of reloading the whole window
+  if (platform.isDesktop && (e.key === 'F5' || (e.ctrlKey && k === 'r'))) { e.preventDefault(); if (active) reloadDoc(active); return; }
   if (e.ctrlKey && k === 'f') {
     e.preventDefault();
     if (layout.sceneDrawer) { layout.drawer = 'scene'; } else layout.scene = true;
@@ -977,8 +1021,8 @@ window.addEventListener('keydown', (e) => {
   else if (/^Digit[1-8]$/.test(e.code)) {
     const m = MODES[+e.code.slice(5) - 1][0];
     setTexMode(m);
-  } else if (k === 'arrowright' || k === 'pagedown') step(1);
-  else if (k === 'arrowleft' || k === 'pageup') step(-1);
+  } else if (!e.altKey && !e.ctrlKey && (k === 'arrowright' || k === 'pagedown')) step(1);
+  else if (!e.altKey && !e.ctrlKey && (k === 'arrowleft' || k === 'pageup')) step(-1);
   else return;
   e.preventDefault();
 });

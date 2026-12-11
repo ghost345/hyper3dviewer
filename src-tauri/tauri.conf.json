@@ -21,6 +21,7 @@
         "dragDropEnabled": true,
         "backgroundColor": "#1b1b1b",
         "decorations": false,
+        "browserAcceleratorKeys": false,
         "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --force_high_performance_gpu --ignore-gpu-blocklist"
       }
     ],
