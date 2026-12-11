@@ -1,7 +1,7 @@
 /** Viewport overlays: axis gizmo + nav buttons, legends, measure card, hover info, animation bar. */
 import * as THREE from 'three';
 import { TexMode } from '../shaderPatch';
-import { $, ic, esc, el, fmt, fmtInt, tipAttr, seg, openMenu } from './dom';
+import { $, ic, esc, el, fmt, fmtInt, unitName, tipAttr, seg, openMenu } from './dom';
 import { app, ui } from './state';
 
 // ------------------------------------------------------------------ gizmo
@@ -108,15 +108,15 @@ export function renderLegends() {
   const small = $('vp').clientHeight < 560;
   const s = v.stats;
   if (v.texMode === TexMode.Density && s && s.total.tris) {
-    const u = v.units, res = v.texRes;
+    const un = unitName(v.units), res = v.texRes;
     const lg = el('section', 'leg' + (small ? ' chipl' : ''));
     lg.setAttribute('aria-label', 'Density legend');
-    if (small) lg.innerHTML = `<div class="lt">${ic('m_density')}Texel density<span class="r">median ${fmtInt((s.median / u) * res)} px/m</span></div>`;
+    if (small) lg.innerHTML = `<div class="lt">${ic('m_density')}Texel density<span class="r">median ${fmt(s.median * res)} px/${un}</span></div>`;
     else {
       lg.innerHTML = `<div class="lt">${ic('m_density')}Texel density<span class="r">vs median · ${res} px</span></div>` +
         `<div class="ramp" style="background:var(--h3d-ramp-density)"><span class="mk" id="dens-mk" hidden></span></div>` +
         `<div class="ticks"><span>≤0.5×</span><span>0.71×</span><span>1×</span><span>1.41×</span><span>≥2×</span></div>` +
-        `<div class="lf"><span>Median <span class="m">${fmtInt((s.median / u) * res)} px/m</span></span><span>1 tile = <span class="m">${fmt(u / s.median)} m</span></span></div>`;
+        `<div class="lf"><span>Median <span class="m">${fmt(s.median * res)} px/${un}</span></span><span>1 tile = <span class="m">${fmt(1 / s.median)} ${un}</span></span></div>`;
     }
     box.appendChild(lg);
   }
@@ -193,15 +193,15 @@ export function initHover(onText: () => void) {
         if (a) txt += `  <span class="k3">stretch</span> ${((a.getX(hit.a) + a.getX(hit.b) + a.getX(hit.c)) / 3).toFixed(1)}×`;
       }
       if (ui.measure && hit.ratio && s) {
-        const perM = hit.ratio / v.units;
+        const perU = hit.ratio, un = unitName(v.units);
         const k = hit.ratio / s.median;
         card.innerHTML =
           `<div class="kv"><span class="k">Object</span><span class="v t"></span></div>` +
           `<div class="kv"><span class="k">UV</span><span class="v">${uv ? uv.x.toFixed(3) + '  ' + uv.y.toFixed(3) : '—'}</span></div>` +
           `<div class="kv"><span class="k">Tile</span><span class="v">${tile ?? '—'}</span></div>` +
-          `<div class="kv"><span class="k">Density</span><span class="v">${fmtInt(perM * v.texRes)} px/m</span></div>` +
+          `<div class="kv"><span class="k">Density</span><span class="v">${fmt(perU * v.texRes)} px/${un}</span></div>` +
           `<div class="kv"><span class="k">vs median</span><span class="v">${k.toFixed(2)}×</span></div>` +
-          `<div class="kv"><span class="k">1 tile</span><span class="v">${fmt(1 / perM)} m</span></div>`;
+          `<div class="kv"><span class="k">1 tile</span><span class="v">${fmt(1 / perU)} ${un}</span></div>`;
         (card.querySelector('.v.t') as HTMLElement).textContent = hit.mesh.name || 'mesh';
         card.hidden = false;
         const x = ev.clientX - r.left, y = ev.clientY - r.top;

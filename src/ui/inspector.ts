@@ -1,6 +1,6 @@
 /** Inspector panel: Material / UV / Light / Info tabs (Image for a texture-only tab). */
 import * as THREE from 'three';
-import { $, ic, esc, el, fmt, fmtInt, fmtBytes, kv, option, section, seg, slider, tipAttr, openMenu, toast } from './dom';
+import { $, ic, esc, el, fmt, fmtInt, unitName, fmtBytes, kv, option, section, seg, slider, tipAttr, openMenu, toast } from './dom';
 import { app, ui, type InspTab } from './state';
 import { MAP_SLOTS } from '../viewer';
 import { UNITS, RESOLUTIONS, uvSetMenu, lightName } from './header';
@@ -208,12 +208,13 @@ function renderUV(body: HTMLElement) {
   if (!s || !s.total.tris) {
     body.appendChild(el('div', 'emp', ic('warn') + '<span>No UV coordinates in this file: density, distortion and UV view need UVs.</span>'));
   } else {
-    const u = v.units, res = v.texRes;
-    const pxm = (r: number) => (r / u) * res;
+    const un = unitName(v.units), res = v.texRes;
+    // per scene unit: the numbers read in the file's own unit (px/cm for a cm file)
+    const pxm = (r: number) => r * res;
     const tiles = [...s.total.tiles].sort((a, b) => a - b);
     const g = el('div', 'kg');
     g.style.paddingTop = '2px';
-    g.innerHTML = [['Median', fmtInt(pxm(s.median)) + ' px/m'], ['Average', fmtInt(pxm(s.total.ratio)) + ' px/m'], ['1 tile', fmt(u / s.median) + ' m'], ['UDIM', tiles.length > 3 ? tiles.slice(0, 2).join(' · ') + ' …' : tiles.join(' · ') || '—']]
+    g.innerHTML = [['Median', fmt(pxm(s.median)) + ' px/' + un], ['Average', fmt(pxm(s.total.ratio)) + ' px/' + un], ['1 tile', fmt(1 / s.median) + ' ' + un], ['UDIM', tiles.length > 3 ? tiles.slice(0, 2).join(' · ') + ' …' : tiles.join(' · ') || '—']]
       .map(([k, val]) => `<div><span class="k">${k}</span><span class="v" title="${esc(tiles.join(', '))}">${esc(val)}</span></div>`).join('');
     body.appendChild(g);
     if (s.meshes.length > 1) {
@@ -221,14 +222,14 @@ function renderUV(body: HTMLElement) {
       wrap.style.padding = '4px 2px 0';
       const list = [...s.meshes].sort((a, b) => b.ratio - a.ratio).slice(0, 40);
       const maxR = Math.max(...list.map((m) => m.ratio / s.median), 2);
-      wrap.innerHTML = `<table class="tb" aria-label="Density per object"><thead><tr><th style="width:44%">Object</th><th class="n" style="width:22%">px/m</th><th class="n" style="width:34%">× median</th></tr></thead><tbody></tbody></table>`;
+      wrap.innerHTML = `<table class="tb" aria-label="Density per object"><thead><tr><th style="width:44%">Object</th><th class="n" style="width:22%">px/${un}</th><th class="n" style="width:34%">× median</th></tr></thead><tbody></tbody></table>`;
       const tb = wrap.querySelector('tbody')!;
       for (const m of list) {
         const k = m.ratio / s.median;
         const col = k >= 1.19 ? '#ff9a8c' : k <= 0.84 ? '#8fb0ff' : '#ececec';
         const tr = document.createElement('tr');
         if (m.mesh && v.selected.has(m.mesh)) tr.className = 'sel';
-        tr.innerHTML = `<th style="font-weight:400" title="${esc(m.name)}">${esc(m.name)}</th><td class="n">${fmtInt(pxm(m.ratio))}</td>` +
+        tr.innerHTML = `<th style="font-weight:400" title="${esc(m.name)}">${esc(m.name)}</th><td class="n">${fmt(pxm(m.ratio))}</td>` +
           `<td class="n"><span class="bar" style="width:${Math.round(6 + 26 * Math.min(k / maxR, 1))}px;background:${col}"></span>${k.toFixed(2)}×</td>`;
         tr.onclick = () => m.mesh && app.tree.select(m.mesh, true);
         tb.appendChild(tr);
@@ -324,8 +325,8 @@ function renderInfo(body: HTMLElement) {
   if (bones) add('Bones', String(bones));
   add('Clips', String(l.clips.length));
   add('UV sets', String(v.uvChannels.length));
-  const un = UNITS.find((u) => u[0] === v.units)?.[1] ?? '';
-  add('Bounds', `${fmt(size.x * v.units)} × ${fmt(size.y * v.units)} × ${fmt(size.z * v.units)} m`);
+  const un = unitName(v.units);
+  add('Bounds', `${fmt(size.x)} × ${fmt(size.y)} × ${fmt(size.z)} ${un}`);
   if (l.missing.length) {
     body.appendChild(section('warn', 'Missing textures', `<span class="warn">${l.missing.length}</span>`));
     lines.push('', 'Missing textures');

@@ -5,7 +5,7 @@ import { TexMode } from './shaderPatch';
 import { platform } from './platform';
 import { SceneTree } from './tree';
 import { type Doc, type DocState, loadState, saveState, recent as recentAll, pushRecent, clearRecent, thumbOf, saveThumb } from './docs';
-import { $, ic, esc, el, fmtInt, fmtBytes, splitExt, injectSprite, openMenu, closeMenu, menuOpen, toast, tipAttr, type MenuItem } from './ui/dom';
+import { $, ic, esc, el, fmtInt, unitName, fmtBytes, splitExt, injectSprite, openMenu, closeMenu, menuOpen, toast, tipAttr, type MenuItem } from './ui/dom';
 import { app, ui, type InspTab } from './ui/state';
 import { renderHeader, updateAO, MODES } from './ui/header';
 import { applyPrefs, initSettings, toggleSettings, closeSettings, settingsOpen, unitsFor, prefs } from './ui/settings';
@@ -742,7 +742,7 @@ function renderStatus() {
       }
     }
     stats = `${fmtInt(viewer.meshes.length)} objects · ${fmtInt(tris)} tris · ${mats.size} materials · ${texs.size} textures`;
-    units = ({ 1: 'm', 0.01: 'cm', 0.001: 'mm', 0.0254: 'in' } as Record<number, string>)[viewer.units] ?? '';
+    units = unitName(viewer.units);
   }
   if (d?.status === 'ready') file = [extOf(d.name).toUpperCase(), d.size ? fmtBytes(d.size) : '', d.loadTime !== undefined ? d.loadTime.toFixed(2) + ' s' : ''].filter(Boolean).join(' · ');
   if (d?.kind === 'image' && d.tex) { const i: any = d.tex.image; stats = `${i?.width ?? '?'} × ${i?.height ?? '?'}`; }

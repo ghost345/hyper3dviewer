@@ -19,6 +19,8 @@ export const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '
 /** Numbers with a thin group separator, as in the design (7 940). */
 export const fmtInt = (n: number) => Math.round(n).toLocaleString('en-US').replace(/,/g, ' ');
 export const fmt = (v: number, d = 2) => (Math.abs(v) >= 1000 ? fmtInt(v) : v.toPrecision(Math.max(d, 3)).replace(/\.?0+$/, ''));
+/** Short name of a scene unit (meters per unit). Lengths and densities are shown in it. */
+export const unitName = (u: number) => ({ 1: 'm', 0.01: 'cm', 0.001: 'mm', 0.0254: 'in' } as Record<number, string>)[u] ?? 'u';
 export const fmtK = (n: number) => (n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e4 ? (n / 1e3).toFixed(1) + 'k' : fmtInt(n));
 export const fmtBytes = (b: number) => (b >= 1 << 20 ? (b / (1 << 20)).toFixed(1) + ' MB' : (b / 1024).toFixed(0) + ' KB');
 
