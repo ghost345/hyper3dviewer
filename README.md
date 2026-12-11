@@ -4,11 +4,13 @@
 
 Fast 3D model and texture viewer for Windows. Early prototype.
 
+![Hyper3DViewer with the glTF DamagedHelmet sample open](docs/screenshot.png)
+
 ## Download
 
 **[Download Hyper3DViewer-win64.zip](https://github.com/ghost345/hyper3dviewer/releases/latest/download/Hyper3DViewer-win64.zip)** (Windows 10/11, 64-bit). Unzip it anywhere and run `hyper3dviewer.exe`; nothing to install. Prefer an installer (Start menu entry, uninstaller)? Use **[Hyper3DViewer-setup-x64.exe](https://github.com/ghost345/hyper3dviewer/releases/latest/download/Hyper3DViewer-setup-x64.exe)**. Earlier versions are on the [Releases](https://github.com/ghost345/hyper3dviewer/releases) page.
 
-**[Open in the browser](https://ghost345.github.io/hyper3dviewer/)**: the same viewer without installing anything (Chrome, Edge, Firefox or Safari with WebGL 2). Files are opened locally and never uploaded. Drop a model together with its textures and .bin/.mtl files, or use Open. The browser version has no file associations or Explorer previews, no previous/next file in the folder, and no UI scale.
+**[Open in the browser](https://ghost345.github.io/hyper3dviewer/)**: the same viewer without installing anything (Chrome, Edge, Firefox or Safari with WebGL 2). Files are opened locally and never uploaded. Drop a model together with its textures and .bin/.mtl files, or use Open. The browser version has no file associations or Explorer previews, no previous/next file in the folder, no recent files list, and no UI scale.
 
 Windows may warn that the app is from an unknown publisher, since the exe is not code-signed: click "More info", then "Run anyway". The app uses Microsoft Edge WebView2, which Windows 10/11 already have.
 
@@ -82,7 +84,7 @@ HDRIs: Poly Haven (CC0). Third-party libraries: three.js (MIT), three-mesh-bvh (
 
 ## Web version
 
-`.github/workflows/pages.yml` builds the same app with Vite on every push to `main` and deploys `dist/` to GitHub Pages (Settings → Pages → Source: **GitHub Actions**). In the browser there are no Windows-only features: file associations and Explorer previews, the custom window frame, UI scale, and previous/next file in the folder. Recent files list only shows names, since a browser can't reopen a file by path.
+`.github/workflows/pages.yml` builds the same app with Vite on every push to `main` and deploys `dist/` to GitHub Pages (Settings → Pages → Source: **GitHub Actions**). In the browser there are no Windows-only features: file associations and Explorer previews, the custom window frame, UI scale, and previous/next file in the folder. There is no recent files list, since a browser can't reopen a file by path.
 
 ## Windows integration
 

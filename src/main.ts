@@ -4,7 +4,7 @@ import { loadModel, loadTexture, MODEL_EXTS, IMAGE_EXTS, extOf, type Source } fr
 import { TexMode } from './shaderPatch';
 import { platform } from './platform';
 import { SceneTree } from './tree';
-import { type Doc, type DocState, loadState, saveState, recent, pushRecent, clearRecent, thumbOf, saveThumb } from './docs';
+import { type Doc, type DocState, loadState, saveState, recent as recentAll, pushRecent, clearRecent, thumbOf, saveThumb } from './docs';
 import { $, ic, esc, el, fmtInt, fmtBytes, splitExt, injectSprite, openMenu, closeMenu, menuOpen, toast, tipAttr, type MenuItem } from './ui/dom';
 import { app, ui, type InspTab } from './ui/state';
 import { renderHeader, updateAO, MODES } from './ui/header';
@@ -199,6 +199,9 @@ const ago = (t: number) => {
   if (s < 172800) return 'Yesterday';
   return new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 };
+// The browser can't reopen a file by name, so the web version keeps no recent list.
+function recent() { return platform.isDesktop ? recentAll() : []; }
+if (!platform.isDesktop) $('btn-recent').hidden = true;
 function recentMenu(anchor: HTMLElement) {
   const list = recent();
   const items: MenuItem[] = [{ head: 'Recent files' }];
@@ -259,7 +262,7 @@ export async function openSource(src: Source, path: string | null = null, asImag
       return;
     }
     doc.status = 'ready';
-    pushRecent(src.name, path);
+    if (platform.isDesktop) pushRecent(src.name, path);
     if (active === doc) activate(doc, true);
     else renderTabs();
     if (doc.loaded) doc.loaded.settled.then(() => { if (active === doc) { viewer.onChange(); refresh(); } captureThumb(doc); });
