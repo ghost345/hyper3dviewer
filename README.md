@@ -68,3 +68,13 @@ npx tauri build        # installer in src-tauri/target/release/bundle
 The Windows build (.exe, NSIS and MSI) runs in GitHub Actions on every push to `main`; the artifact `Hyper3DViewer-windows` is on the Actions tab. A `v*` tag publishes a release.
 
 HDRIs: Poly Haven (CC0). Third-party libraries: three.js (MIT), three-mesh-bvh (MIT), Spark (MIT), occt-import-js (LGPL-2.1), assimpjs (BSD-3), rhino3dm (MIT).
+
+## Windows integration
+
+Settings → Files (desktop app, per user, no admin rights):
+
+- choose which formats open in Hyper3DViewer on double click (checklist; "Recommended" takes only the formats people open to look at, the rest stay under "Open with");
+- file-type icons per format (`src-tauri/file-icons/`, embedded in the exe);
+- 3D previews on file icons in Explorer for glTF/GLB, FBX (binary and ASCII), OBJ, STL, PLY, OFF, 3MF and .blend: a thumbnail provider DLL (`thumbs/`, a small software renderer) embedded in the exe and registered under HKCU.
+
+The NSIS uninstaller runs `hyper3dviewer.exe --unregister` to remove these entries. `cargo run --release --bin thumbtest -- <file> out.png` (in `thumbs/`) renders a preview the way Explorer gets it.

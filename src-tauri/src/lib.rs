@@ -2,6 +2,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use tauri::{Emitter, Manager};
 
+mod assoc;
+
 /// File passed on the command line ("Open with…" / double click on an associated file).
 struct InitialFile(Mutex<Option<String>>);
 
@@ -39,9 +41,29 @@ fn list_siblings(path: String, exts: Vec<String>) -> Vec<String> {
     files
 }
 
+#[tauri::command]
+fn assoc_status(exts: Vec<String>) -> assoc::Status {
+    assoc::status(&exts)
+}
+
+#[tauri::command]
+fn assoc_apply(all: Vec<String>, default: Vec<String>, thumbs: bool) -> Result<Vec<String>, String> {
+    assoc::apply(&all, &default, thumbs)
+}
+
+#[tauri::command]
+fn assoc_open_default_apps() {
+    assoc::open_default_apps()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let args: Vec<String> = std::env::args().collect();
+    // the uninstaller removes our file associations and thumbnail handler
+    if args.iter().any(|a| a == "--unregister") {
+        assoc::unregister_all();
+        return;
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
             // A second launch (e.g. double click on another file) reuses this window.
@@ -55,7 +77,7 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_dialog::init())
         .manage(InitialFile(Mutex::new(file_arg(&args))))
-        .invoke_handler(tauri::generate_handler![initial_file, list_siblings])
+        .invoke_handler(tauri::generate_handler![initial_file, list_siblings, assoc_status, assoc_apply, assoc_open_default_apps])
         .run(tauri::generate_context!())
         .expect("error while running Hyper3DViewer");
 }

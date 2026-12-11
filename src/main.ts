@@ -4,7 +4,7 @@ import { loadModel, loadTexture, MODEL_EXTS, IMAGE_EXTS, extOf, type Source } fr
 import { TexMode } from './shaderPatch';
 import { platform } from './platform';
 import { SceneTree } from './tree';
-import { type Doc, type DocState, loadState, saveState, recent, pushRecent, clearRecent } from './docs';
+import { type Doc, type DocState, loadState, saveState, recent, pushRecent, clearRecent, thumbOf, saveThumb } from './docs';
 import { $, ic, esc, el, fmtInt, fmtBytes, splitExt, injectSprite, openMenu, closeMenu, menuOpen, toast, tipAttr, type MenuItem } from './ui/dom';
 import { app, ui, type InspTab } from './ui/state';
 import { renderHeader, updateAO, MODES } from './ui/header';
@@ -123,7 +123,19 @@ function closeDoc(doc: Doc, activateNext = true) {
 function tabIcon(d: Doc) {
   if (d.status === 'loading') return ic('spin', 'spin');
   if (d.status === 'error') return ic('err', 'e');
+  const t = thumbOf(thumbKey(d));
+  if (t) return `<img class="tth" src="${t}" alt="">`;
   return ic(d.kind === 'image' ? 'image' : 'file3d');
+}
+const thumbKey = (d: { path?: string | null; name: string }) => d.path || d.name;
+/** Picture of a freshly opened file for its tab and the recent list (what the viewport shows). */
+function captureThumb(doc: Doc) {
+  setTimeout(() => requestAnimationFrame(() => {
+    if (active !== doc || doc.status !== 'ready') return;
+    if (doc.kind === 'model' && viewer.view !== 'model') return;
+    const url = viewer.snapshot(96);
+    if (url) { saveThumb(thumbKey(doc), url); renderTabs(); }
+  }), 600);
 }
 
 function renderTabs() {
@@ -193,7 +205,8 @@ function recentMenu(anchor: HTMLElement) {
   if (!list.length) items.push({ label: 'Nothing yet', disabled: true });
   for (const r of list) {
     const canOpen = !!r.path && platform.isDesktop;
-    items.push({ label: r.name, icon: IMAGE_EXTS.includes(extOf(r.name)) ? 'image' : 'file3d', key: ago(r.t), disabled: !canOpen, title: r.path ?? 'Drop the file again in the browser version', onClick: () => openPath(r.path!) });
+    const th = thumbOf(thumbKey(r));
+    items.push({ label: r.name, icon: th ? undefined : IMAGE_EXTS.includes(extOf(r.name)) ? 'image' : 'file3d', html: th ? `<img class="mth" src="${th}" alt="">` : undefined, key: ago(r.t), disabled: !canOpen, title: r.path ?? 'Drop the file again in the browser version', onClick: () => openPath(r.path!) });
   }
   if (list.length) items.push({ sep: true }, { label: 'Clear list', onClick: () => { clearRecent(); refresh(); } });
   openMenu(anchor, items, { width: 300 });
@@ -249,7 +262,8 @@ export async function openSource(src: Source, path: string | null = null, asImag
     pushRecent(src.name, path);
     if (active === doc) activate(doc, true);
     else renderTabs();
-    doc.loaded?.settled.then(() => { if (active === doc) { viewer.onChange(); refresh(); } });
+    if (doc.loaded) doc.loaded.settled.then(() => { if (active === doc) { viewer.onChange(); refresh(); } captureThumb(doc); });
+    else captureThumb(doc);
     toast(`${src.name} · ${doc.loadTime.toFixed(2)} s`, true);
   } catch (e: any) {
     console.error(e);
@@ -604,7 +618,8 @@ function startScreen() {
   if (rc) {
     for (const r of list) {
       const can = !!r.path && platform.isDesktop;
-      const b = el('button', 'rc' + (can ? '' : ' x'), ic(IMAGE_EXTS.includes(extOf(r.name)) ? 'image' : 'file3d') +
+      const th = thumbOf(thumbKey(r));
+      const b = el('button', 'rc' + (can ? '' : ' x'), (th ? `<img class="rth" src="${th}" alt="">` : ic(IMAGE_EXTS.includes(extOf(r.name)) ? 'image' : 'file3d')) +
         `<div style="flex:1;min-width:0"><div class="n"></div><div class="p m"></div></div><span class="w">${ago(r.t)}</span>`);
       (b.querySelector('.n') as HTMLElement).textContent = r.name;
       (b.querySelector('.p') as HTMLElement).textContent = r.path ? r.path.replace(/[\\/][^\\/]*$/, '') : 'drop the file again to open it in the browser';

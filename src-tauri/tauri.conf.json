@@ -46,50 +46,12 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
-    "fileAssociations": [
-      {
-        "ext": [
-          "gltf",
-          "glb",
-          "fbx",
-          "obj",
-          "stl",
-          "ply",
-          "dae",
-          "3ds",
-          "usd",
-          "usda",
-          "usdc",
-          "usdz",
-          "3mf",
-          "wrl",
-          "vtk",
-          "vtp",
-          "pcd",
-          "xyz",
-          "drc",
-          "3dm",
-          "lwo",
-          "amf",
-          "off",
-          "step",
-          "stp",
-          "iges",
-          "igs",
-          "brep",
-          "splat",
-          "spz",
-          "x",
-          "blend"
-        ],
-        "name": "3D model",
-        "description": "3D model",
-        "role": "Viewer"
-      }
-    ],
     "windows": {
       "webviewInstallMode": {
         "type": "downloadBootstrapper"
+      },
+      "nsis": {
+        "installerHooks": "./windows/hooks.nsh"
       }
     }
   }

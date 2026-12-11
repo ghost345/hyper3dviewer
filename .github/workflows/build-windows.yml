@@ -25,9 +25,14 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: src-tauri
+          workspaces: |
+            src-tauri
+            thumbs
 
       - run: npm ci
+
+      - name: Build Explorer thumbnail DLL
+        run: cargo build --release --lib --manifest-path thumbs/Cargo.toml
 
       - name: Build app
         run: npx tauri build

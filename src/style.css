@@ -373,13 +373,23 @@ input { font: inherit; }
 .help .kr { display: flex; align-items: center; gap: 8px; min-height: 22px; font-size: 12px; color: var(--h3d-text-2); }
 .help .kr .kbd { min-width: 64px; text-align: center; flex: none; }
 
+/* file thumbnails (tabs, recent) */
+.tab .tth { width: 16px; height: 16px; border-radius: 2px; object-fit: cover; flex: none; }
+.mi .mth { width: 22px; height: 22px; border-radius: 2px; object-fit: cover; flex: none; margin: -3px 0; }
+.start .rc .rth { width: 36px; height: 36px; border-radius: 3px; object-fit: cover; flex: none; }
+
+/* settings > files */
+.extgrid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0 4px; padding: 2px 0 4px; }
+.opt.ext { font-size: 12px; min-height: 22px; }
+.opt.ext .dot { width: 5px; height: 5px; border-radius: 50%; background: var(--h3d-accent-fill); margin-left: 2px; }
+
 /* FPS indicator */
 .fps { position: absolute; left: 10px; top: 46px; z-index: 3; pointer-events: none; font-family: var(--h3d-font-mono); font-size: 11px; color: var(--h3d-text-2);
   background: rgba(27,27,27,.7); padding: 2px 6px; border-radius: 3px; }
 .fps b { color: var(--h3d-text-1, #ececec); font-weight: 500; }
 
 /* settings window */
-.settings { width: 600px; height: 440px; max-height: calc(100% - 32px); display: flex; flex-direction: column; z-index: 8; }
+.settings { width: 620px; height: 540px; max-height: calc(100% - 32px); display: flex; flex-direction: column; z-index: 8; }
 .settings h3 { margin: 0; padding: 10px 10px 8px 14px; font-size: 13px; display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--h3d-border); }
 .settings h3 .i { width: 14px; height: 14px; }
 .settings h3 .sub { font-size: 11px; font-weight: 400; }

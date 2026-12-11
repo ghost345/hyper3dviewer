@@ -1431,6 +1431,43 @@ export class Viewer {
     return { mesh: m, a: f.a, b: f.b, c: f.c, uv, ratio: triangleRatio(hit) };
   }
 
+  /** Square picture of the current view, for tabs and the recent list. */
+  snapshot(size = 96): string | null {
+    const c = this.renderer.domElement;
+    const hl = this.hiTri?.visible;
+    if (this.hiTri) this.hiTri.visible = false;
+    // the WebGL buffer is valid only right after drawing: draw and copy in the same task
+    if (this.ao && this.aoMode !== 'off') this.ao.render(false); else this.renderer.render(this.scene, this.camera);
+    if (this.hiTri) this.hiTri.visible = !!hl;
+    // crop a square around the model on screen
+    let sx = (c.width - Math.min(c.width, c.height)) / 2, sy = (c.height - Math.min(c.width, c.height)) / 2, s = Math.min(c.width, c.height);
+    if (this.loaded && this.view === 'model') {
+      const b = this.bounds();
+      if (!b.isEmpty()) {
+        let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+        const p = new THREE.Vector3();
+        for (let i = 0; i < 8; i++) {
+          p.set(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z).project(this.camera);
+          const x = (p.x * 0.5 + 0.5) * c.width, y = (0.5 - p.y * 0.5) * c.height;
+          x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+        }
+        const side = Math.min(Math.max(x1 - x0, y1 - y0) * 1.05, Math.min(c.width, c.height));
+        if (side > 8) {
+          s = side;
+          sx = Math.min(Math.max((x0 + x1) / 2 - s / 2, 0), c.width - s);
+          sy = Math.min(Math.max((y0 + y1) / 2 - s / 2, 0), c.height - s);
+        }
+      }
+    }
+    const out = document.createElement('canvas');
+    out.width = out.height = size;
+    const g = out.getContext('2d');
+    if (!g) return null;
+    g.drawImage(c, sx, sy, s, s, 0, 0, size, size);
+    this.dirty = true;
+    return out.toDataURL('image/webp', 0.8);
+  }
+
   /** Outline + fill of the triangle under the cursor (Measure under cursor). */
   private hiTri: THREE.Group | null = null;
   highlightTri(hit: { mesh: THREE.Mesh; a: number; b: number; c: number } | null) {

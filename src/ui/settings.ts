@@ -6,6 +6,8 @@
 import { HDRIS } from '../viewer';
 import { $, ic, esc, el, openMenu, option, seg, slider, tipAttr } from './dom';
 import { app, ui } from './state';
+import { platform, type AssocStatus } from '../platform';
+import { MODEL_EXTS } from '../loaders';
 
 export const UNIT_CHOICES: [number, string][] = [[1, 'meters'], [0.01, 'centimeters'], [0.001, 'millimeters'], [0.0254, 'inches']];
 /** File groups whose units the file itself does not state. glTF is meters by spec; USD states its own. */
@@ -95,10 +97,10 @@ function applyNav() {
 }
 
 // ------------------------------------------------------------------ window
-type Section = 'viewport' | 'textures' | 'units' | 'light' | 'interface';
+type Section = 'viewport' | 'textures' | 'units' | 'light' | 'files' | 'interface';
 const SECTIONS: [Section, string, string][] = [
   ['viewport', 'Viewport', 'o_grid'], ['textures', 'Textures', 'image'], ['units', 'Units', 'o_measure'],
-  ['light', 'Light & AO', 'hdri'], ['interface', 'Interface', 'settings'],
+  ['light', 'Light & AO', 'hdri'], ['files', 'Files', 'file3d'], ['interface', 'Interface', 'settings'],
 ];
 let current: Section = 'viewport';
 export let uiScale: { get: () => number; set: ((k: number) => void) | null } = { get: () => 1, set: null };
@@ -118,6 +120,7 @@ export function toggleSettings(section?: Section) {
 
 function render() {
   let c = document.getElementById('settings');
+  const keep = c?.dataset.sec === current ? (c.querySelector('.sb') as HTMLElement | null)?.scrollTop ?? 0 : 0;
   if (!c) {
     c = el('section', 'card center-card settings');
     c.id = 'settings';
@@ -145,6 +148,8 @@ function render() {
   }
   const body = c.querySelector('.sb') as HTMLElement;
   BODY[current](body);
+  c.dataset.sec = current;
+  body.scrollTop = keep;
 }
 
 /** Change a default, persist it, and apply it now. */
@@ -219,6 +224,7 @@ const BODY: Record<Section, (b: HTMLElement) => void> = {
       slider({ label: 'Strength', min: 0.25, max: 3, step: 0.05, value: prefs.aoStrength, fmtv: (x) => x.toFixed(2), onInput: (x) => set('aoStrength', x, () => v.setAOStrength(x)) }),
     );
   },
+  files(b) { renderFiles(b); },
   interface(b) {
     const z = uiScale.get(), setZ = uiScale.set;
     if (setZ) b.append(ddRow('UI scale', Math.round(z * 100) + ' %', [0.8, 0.9, 1, 1.1, 1.2, 1.5, 1.8, 2].map((k) => [Math.round(k * 100) + ' %', () => { setZ(k); render(); }, Math.abs(k - z) < 0.01])),
@@ -237,3 +243,92 @@ const BODY: Record<Section, (b: HTMLElement) => void> = {
     b.append(head('Keyboard'), f);
   },
 };
+
+// ------------------------------------------------------------------ files (Windows associations)
+/** Types people open to look at; the rest belong to other tools and stay under "Open with". */
+const RECOMMENDED = ['gltf', 'glb', 'fbx', 'obj', 'usd', 'usda', 'usdc', 'usdz', 'dae', '3ds', 'stl', 'ply', '3mf', 'splat', 'spz', 'ksplat', 'sog'];
+const GROUPS: [string, string][] = [['model', 'Models'], ['cad', 'CAD · no UVs'], ['points', 'Point clouds and splats'], ['assimp', 'Other formats (partial)']];
+const ASSOC_EXTS = MODEL_EXTS.filter((e) => !['brp', 'ac3d'].includes(e));
+let fstat: AssocStatus | null = null;
+let fsel: Set<string> | null = null;
+let fthumbs = true;
+let fmsg = '';
+let fbusy = false;
+
+async function loadFiles() {
+  if (!platform.assoc) return;
+  fstat = await platform.assoc.status(ASSOC_EXTS);
+  const ours = fstat.exts.filter((x) => x.ours).map((x) => x.ext);
+  fsel = new Set(ours.length ? ours : RECOMMENDED);
+  fthumbs = fstat.thumbs || !ours.length;
+  if (current === 'files' && settingsOpen()) render();
+}
+
+function renderFiles(b: HTMLElement) {
+  if (!platform.assoc) {
+    b.append(note('Choosing the default app for 3D files and previews in Explorer works in the Windows app.'));
+    return;
+  }
+  if (!fstat || !fsel) {
+    b.append(note('Reading what Windows opens each format with…'));
+    loadFiles();
+    return;
+  }
+  const sel = fsel, st = fstat;
+  const top = el('div', 'fr');
+  top.append(el('span', 'lab', 'Open with this app'));
+  const pick = (label: string, set: () => void) => { const x = el('button', 'btn', esc(label)); x.onclick = () => { set(); render(); }; return x; };
+  top.append(
+    pick('Recommended', () => { sel.clear(); RECOMMENDED.forEach((e) => sel.add(e)); }),
+    pick('All', () => ASSOC_EXTS.forEach((e) => sel.add(e))),
+    pick('None', () => sel.clear()),
+  );
+  top.style.gap = '4px';
+  b.append(top, note('Checked types open in Hyper3DViewer on double click and get its file icons. All supported types are listed under "Open with" either way.'));
+  b.append(head('Explorer'));
+  const th = option('Show 3D previews on file icons', fthumbs, (x) => { fthumbs = x; render(); });
+  if (!st.thumbs_available) th.setAttribute('disabled', '');
+  b.append(th, note(st.thumbs_available
+    ? `Explorer draws the model itself on the icon for ${st.thumb_exts.map((e) => '.' + e).join(' ')}. Other types show the format icon.`
+    : 'This build has no preview module.'));
+  const row = el('div', 'fr');
+  row.style.gap = '6px';
+  const apply = el('button', 'btn pr', fbusy ? 'Applying…' : 'Apply') as HTMLButtonElement;
+  apply.disabled = fbusy;
+  apply.onclick = async () => {
+    fbusy = true; fmsg = ''; render();
+    try {
+      const left = await platform.assoc!.apply(ASSOC_EXTS, [...sel], fthumbs);
+      fmsg = left.length
+        ? `Windows keeps another app for ${left.map((e) => '.' + e).join(' ')}. Open Default apps to switch those.`
+        : 'Done. Explorer may take a moment to refresh icons and previews.';
+    } catch (e: any) {
+      fmsg = 'Could not change associations: ' + (e?.message ?? e);
+    }
+    fbusy = false;
+    await loadFiles();
+    render();
+  };
+  const da = el('button', 'btn', 'Windows Default apps…');
+  da.onclick = () => platform.assoc!.openDefaultApps();
+  row.append(apply, da);
+  b.append(row);
+  if (fmsg) b.append(note(fmsg));
+  for (const [g, title] of GROUPS) {
+    const list = st.exts.filter((x) => x.group === g);
+    if (!list.length) continue;
+    b.append(head(title));
+    const grid = el('div', 'extgrid');
+    for (const x of list) {
+      const on = sel.has(x.ext);
+      const c = el('button', 'opt ext', `<span class="cb${on ? ' on' : ''}">${on ? ic('check') : ''}</span><span>.${esc(x.ext)}</span>` + (x.ours ? '<span class="dot" title="Opens in Hyper3DViewer now"></span>' : ''));
+      c.setAttribute('role', 'checkbox');
+      c.setAttribute('aria-checked', String(on));
+      c.title = x.ours ? 'Opens in Hyper3DViewer now' : x.current ? `Now opens with ${x.current}` : 'No default app yet';
+      c.onmousedown = (e) => e.preventDefault();
+      c.onclick = () => { if (on) sel.delete(x.ext); else sel.add(x.ext); render(); };
+      grid.append(c);
+    }
+    b.append(grid);
+  }
+}

@@ -16,6 +16,20 @@ export interface Platform {
   /** UI scale as WebView zoom (1 = 100 %). */
   setZoom?(k: number): void;
   fileSize?(path: string): Promise<number | null>;
+  /** Windows file associations and Explorer previews (Settings > Files). */
+  assoc?: {
+    status(exts: string[]): Promise<AssocStatus>;
+    apply(all: string[], def: string[], thumbs: boolean): Promise<string[]>;
+    openDefaultApps(): Promise<void>;
+  };
+}
+
+export interface AssocStatus {
+  supported: boolean;
+  exts: { ext: string; group: string; ours: boolean; current: string }[];
+  thumbs: boolean;
+  thumbs_available: boolean;
+  thumb_exts: string[];
 }
 
 const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -43,6 +57,11 @@ function tauriPlatform(): Platform {
     async listSiblings(path, exts) {
       const { invoke } = await core;
       return invoke<string[]>('list_siblings', { path, exts });
+    },
+    assoc: {
+      status: async (exts) => (await core).invoke<AssocStatus>('assoc_status', { exts }),
+      apply: async (all, def, thumbs) => (await core).invoke<string[]>('assoc_apply', { all, default: def, thumbs }),
+      openDefaultApps: async () => (await core).invoke<void>('assoc_open_default_apps'),
     },
     async initialFile() {
       const { invoke } = await core;

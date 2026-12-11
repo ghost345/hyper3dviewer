@@ -69,3 +69,19 @@ export function pushRecent(name: string, path: string | null) {
 export function clearRecent() {
   localStorage.removeItem(RECENT_KEY);
 }
+
+// ------------------------------------------------------------------ thumbnails of opened files
+const THUMB_KEY = 'h3.thumbs';
+const MAX_THUMBS = 60;
+/** key → small WebP data URL, most recent last */
+export function thumbOf(key: string): string | undefined {
+  return readJSON<Record<string, string>>(THUMB_KEY, {})[key];
+}
+export function saveThumb(key: string, url: string) {
+  const m = readJSON<Record<string, string>>(THUMB_KEY, {});
+  delete m[key];
+  m[key] = url;
+  const keys = Object.keys(m);
+  for (const k of keys.slice(0, Math.max(0, keys.length - MAX_THUMBS))) delete m[k];
+  try { localStorage.setItem(THUMB_KEY, JSON.stringify(m)); } catch { /* storage full: skip */ }
+}
