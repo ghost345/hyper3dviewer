@@ -128,8 +128,8 @@ function renderMaterial(body: HTMLElement) {
     const orig = (mat.userData.h3orig ?? {}) as Record<string, THREE.Texture | null>;
     let any = false;
     for (const slot of MAP_SLOTS) {
-      const t = sm[slot] as THREE.Texture | null;
-      if (!t?.isTexture) continue;
+      if (!(sm[slot] as THREE.Texture | null)?.isTexture) continue;
+      const t = v.unmaskedMap(mat, slot)!; // file, size and thumbnail of the texture itself
       any = true;
       const miss = missing(t);
       const row = el('div', 'slot' + (miss ? ' miss' : ''));
@@ -140,11 +140,25 @@ function renderMaterial(body: HTMLElement) {
       const file = texFile(t);
       row.innerHTML = th + `<div class="tt"><span class="sn">${esc(SLOT_LABEL[slot] ?? slot)}${replaced ? '<span class="rep">replaced</span>' : ''}</span>` +
         `<span class="sf">${miss ? esc(file) + ' · not found' : esc(file) + (texRes(t) ? ' · ' + texRes(t) : '')}</span></div>` +
-        (miss ? `<button class="btn" style="height:20px;padding:0 6px;font-size:11px">${ic('locate')}Locate…</button>` : `<span class="bdg">${SLOT_CHANNEL[slot] ?? 'RGB'}</span>`) +
+        (miss ? `<button class="btn" style="height:20px;padding:0 6px;font-size:11px">${ic('locate')}Locate…</button>` : `<span class="chs"></span>`) +
         `<button class="b rm" ${tipAttr('Remove texture')}>${ic('x')}</button>`;
       (row.querySelector('.sf') as HTMLElement).title = file;
       row.querySelector('.rm')!.addEventListener('click', () => v.removeMap(mat, slot));
       row.querySelector('.btn')?.addEventListener('click', () => app.locateTexture(mat, slot));
+      const chs = row.querySelector('.chs') as HTMLElement | null;
+      if (chs) {
+        const mask = v.channelMask(mat, slot);
+        const letters = SLOT_CHANNEL[slot] ? [SLOT_CHANNEL[slot]] : slot === 'map' ? ['R', 'G', 'B', 'A'] : ['R', 'G', 'B'];
+        for (const c of letters) {
+          const on = mask.includes(c);
+          const b = el('button', 'ch ch' + c + (on ? ' on' : ''), c);
+          b.setAttribute('aria-pressed', String(on));
+          b.dataset.tip = `${c} channel ${on ? 'on' : 'off'} · click to toggle`;
+          b.onmousedown = (e) => e.preventDefault();
+          b.onclick = (e) => { e.stopPropagation(); v.setChannelMask(mat, slot, on ? mask.replace(c, '') : mask + c); };
+          chs.appendChild(b);
+        }
+      }
       row.title = 'Drop an image here to replace it';
       body.appendChild(row);
     }
@@ -168,7 +182,7 @@ function renderMaterial(body: HTMLElement) {
   rf.style.height = '34px';
   const rb = el('button', 'btn', ic('restore') + 'Restore original textures') as HTMLButtonElement;
   rb.disabled = !v.hasChangedMaps;
-  rb.title = 'Put back the textures the file came with';
+  rb.title = 'Put back the textures the file came with, with all channels on';
   rb.onclick = () => v.restoreOriginalMaps();
   rf.appendChild(rb);
   body.appendChild(rf);
@@ -346,7 +360,7 @@ function renderImage(body: HTMLElement) {
   body.appendChild(kv('Format', extOf(doc.name).toUpperCase()));
   if (t) body.appendChild(kv('Color space', t.colorSpace === THREE.SRGBColorSpace ? 'sRGB' : 'linear'));
   if (doc.size) body.appendChild(kv('File size', fmtBytes(doc.size)));
-  body.appendChild(section('settings', 'View'));
+  body.appendChild(section('pixel', 'View'));
   const cf = el('div', 'fr', '<span class="lab">Channels</span>');
   const cs = seg(['RGB', 'R', 'G', 'B', 'A'].map((c, i) => ({ label: c, value: String(i), on: ui.channel === i })), (x) => { ui.channel = +x; v.setChannel(+x); app.refresh(); });
   cs.style.flex = '1';

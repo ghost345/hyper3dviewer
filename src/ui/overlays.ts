@@ -194,8 +194,9 @@ export function initHover(onText: () => void) {
         const cw = card.offsetWidth, ch = card.offsetHeight;
         card.style.left = (x + 18 + cw > r.width - 8 ? x - 18 - cw : x + 18) + 'px';
         card.style.top = Math.max(8, Math.min(y + 18 + ch > r.height - 8 ? y - 18 - ch : y + 18, r.height - ch - 8)) + 'px';
-      } else card.hidden = true;
-    } else card.hidden = true;
+        v.highlightTri(hit);
+      } else { card.hidden = true; v.highlightTri(null); }
+    } else { card.hidden = true; v.highlightTri(null); }
     const mk = document.getElementById('dens-mk');
     if (mk) {
       mk.hidden = ui.hoverRatio === null;
@@ -204,7 +205,7 @@ export function initHover(onText: () => void) {
     if (txt !== hoverText) { hoverText = txt; onText(); }
   };
   cv.addEventListener('pointermove', (e) => {
-    if (e.buttons) return; // navigating
+    if (e.buttons) { app.viewer.highlightTri(null); card.hidden = true; return; } // navigating
     const first = !pending;
     pending = e;
     if (first) {
@@ -215,6 +216,7 @@ export function initHover(onText: () => void) {
   cv.addEventListener('pointerleave', () => {
     pending = null;
     card.hidden = true;
+    app.viewer.highlightTri(null);
     if (hoverText) { hoverText = ''; onText(); }
   });
 }

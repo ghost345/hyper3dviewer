@@ -23,6 +23,7 @@ const DEFAULTS = {
   grid: true,
   gizmo: true,
   legends: true,
+  fps: false,
   helperScale: 1,
   // textures
   nearest: false,
@@ -181,6 +182,8 @@ const BODY: Record<Section, (b: HTMLElement) => void> = {
       option('Floor grid', prefs.grid, (x) => set('grid', x, () => app.setGrid(x))),
       option('Navigation gizmo', prefs.gizmo, (x) => set('gizmo', x, () => app.setGizmo(x))),
       option('Legends', prefs.legends, (x) => set('legends', x, () => { ui.legends = x; })),
+      option('FPS indicator', prefs.fps, (x) => set('fps', x)),
+      note('Frames drawn per second and CPU time per frame. The viewport draws only while something changes, so a still view shows idle.'),
       head('Normals and tangents overlay'),
       slider({ label: 'Length', min: 0.1, max: 5, step: 0.1, value: prefs.helperScale, fmtv: (x) => x.toFixed(1) + '×', onInput: (x) => set('helperScale', x, () => v.setHelperScale(x)) }),
     );

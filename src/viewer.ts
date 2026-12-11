@@ -217,6 +217,7 @@ export class Viewer {
 
   /** Empties the viewport (no model shown); open models stay in memory. */
   clear() {
+    this.highlightTri(null);
     if (this.view === 'uv' && this.loaded) this.setView('model', true);
     this.detach();
     this.updateBackdrop();
@@ -247,6 +248,7 @@ export class Viewer {
   /** Shows `l` (attaching it the first time). The previous model stays in memory. */
   setModel(l: Loaded, opts: { frame?: boolean } = {}) {
     // the caller re-enters the UV view after restoring this file's camera
+    this.highlightTri(null);
     if (this.view === 'uv') this.setView('model', true);
     this.detach();
     let r = this.rt.get(l);
@@ -662,6 +664,90 @@ export class Viewer {
     if (!(slot in o)) o[slot] = (mat as any)[slot] ?? null;
   }
 
+  // ---------------------------------------------------------------- texture channel masks
+  /** Channels shown for a slot ("RGBA" = all). Off channels read 0 (normal maps: 0.5, alpha: 1). */
+  channelMask(mat: THREE.Material, slot: string): string {
+    return (mat.userData.h3mask?.[slot] as string | undefined) ?? 'RGBA';
+  }
+  /** The slot's texture before masking (what the file or the user put there). */
+  unmaskedMap(mat: THREE.Material, slot: string): THREE.Texture | null {
+    return (mat.userData.h3src?.[slot] as THREE.Texture | undefined) ?? (mat as any)[slot] ?? null;
+  }
+  setChannelMask(mat: THREE.Material, slot: string, mask: string) {
+    const ud = mat.userData, m = mat as any;
+    const src = this.unmaskedMap(mat, slot);
+    if (!src) return;
+    this.rememberOriginal(mat, slot);
+    const cur = m[slot] as THREE.Texture | null;
+    if (cur && cur !== src && cur.userData.h3masked) cur.dispose();
+    if (mask === 'RGBA') {
+      m[slot] = src;
+      if (ud.h3src) delete ud.h3src[slot];
+      if (ud.h3mask) delete ud.h3mask[slot];
+    } else {
+      (ud.h3src ??= {})[slot] = src;
+      (ud.h3mask ??= {})[slot] = mask;
+      m[slot] = this.maskTexture(src, mask, slot === 'normalMap' ? 0.5 : 0);
+    }
+    mat.needsUpdate = true;
+    this.applyFilter();
+    this.updateBackdrop();
+    this.dirty = true;
+    this.onChange();
+  }
+  /** Drops the masks of a slot (its texture was replaced or removed). */
+  private dropMask(mat: THREE.Material, slot: string) {
+    const ud = mat.userData, cur = (mat as any)[slot] as THREE.Texture | null;
+    if (cur?.userData.h3masked) cur.dispose();
+    if (ud.h3src) delete ud.h3src[slot];
+    if (ud.h3mask) delete ud.h3mask[slot];
+  }
+  private maskScene: { scene: THREE.Scene; cam: THREE.OrthographicCamera; mat: THREE.ShaderMaterial } | null = null;
+  private maskTexture(src: THREE.Texture, mask: string, off: number): THREE.Texture {
+    const img: any = src.image;
+    const w = Math.max(1, img?.width ?? img?.videoWidth ?? 1024), h = Math.max(1, img?.height ?? img?.videoHeight ?? 1024);
+    if (!this.maskScene) {
+      const mat = new THREE.ShaderMaterial({
+        uniforms: { t: { value: null }, k: { value: new THREE.Vector4() }, off: { value: 0 } },
+        vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+        fragmentShader: 'uniform sampler2D t; uniform vec4 k; uniform float off; varying vec2 vUv;\n' +
+          'void main() { vec4 c = texture2D(t, vUv); gl_FragColor = vec4(mix(vec3(off), c.rgb, k.rgb), mix(1.0, c.a, k.a)); }',
+        depthTest: false, depthWrite: false,
+      });
+      const scene = new THREE.Scene();
+      scene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat));
+      this.maskScene = { scene, cam: new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), mat };
+    }
+    const ms = this.maskScene;
+    ms.mat.uniforms.t.value = src;
+    ms.mat.uniforms.k.value.set(+mask.includes('R'), +mask.includes('G'), +mask.includes('B'), +mask.includes('A'));
+    ms.mat.uniforms.off.value = off;
+    const rt = new THREE.WebGLRenderTarget(w, h, { colorSpace: src.colorSpace as THREE.ColorSpace });
+    const r = this.renderer, prev = r.getRenderTarget(), tm = r.toneMapping;
+    r.toneMapping = THREE.NoToneMapping;
+    r.setRenderTarget(rt);
+    r.render(ms.scene, ms.cam);
+    r.setRenderTarget(prev);
+    r.toneMapping = tm;
+    // read back into a plain texture so filtering, mipmaps and disposal work like any other map
+    const px = new Uint8Array(w * h * 4);
+    r.readRenderTargetPixels(rt, 0, 0, w, h, px);
+    rt.dispose();
+    const t = new THREE.DataTexture(px, w, h, THREE.RGBAFormat);
+    t.colorSpace = src.colorSpace;
+    t.generateMipmaps = true;
+    t.minFilter = THREE.LinearMipmapLinearFilter;
+    t.magFilter = this.nearest ? THREE.NearestFilter : THREE.LinearFilter;
+    t.needsUpdate = true;
+    // same placement on the model as the source
+    t.wrapS = src.wrapS; t.wrapT = src.wrapT; t.channel = src.channel;
+    t.offset.copy(src.offset); t.repeat.copy(src.repeat); t.center.copy(src.center); t.rotation = src.rotation;
+    t.anisotropy = src.anisotropy;
+    t.name = src.name;
+    t.userData = { ...src.userData, h3masked: true, h3src: src };
+    return t;
+  }
+
   /** True when materials of the selection (or all) have replaced or removed textures. */
   get hasChangedMaps(): boolean {
     const targets = this.selected.size ? [...this.selected] : this.meshes;
@@ -676,10 +762,14 @@ export class Viewer {
       if (!o) continue;
       for (const [slot, t] of Object.entries(o)) {
         const cur = (mat as any)[slot] as THREE.Texture | null;
+        const src = mat.userData.h3src?.[slot] as THREE.Texture | undefined;
         if (cur && cur !== t) cur.dispose();
+        if (src && src !== t && src !== cur) src.dispose();
         (mat as any)[slot] = t;
       }
       delete mat.userData.h3orig;
+      delete mat.userData.h3src;
+      delete mat.userData.h3mask;
       mat.needsUpdate = true;
     }
     this.applyFilter();
@@ -704,6 +794,7 @@ export class Viewer {
     const m = mat as any;
     if (!m[slot]) return;
     this.rememberOriginal(mat, slot);
+    this.dropMask(mat, slot);
     m[slot] = null;
     mat.needsUpdate = true;
     this.updateBackdrop();
@@ -801,6 +892,7 @@ export class Viewer {
       t.colorSpace = slot === 'map' || slot === 'emissiveMap' ? THREE.SRGBColorSpace : THREE.NoColorSpace;
       t.needsUpdate = true;
       this.rememberOriginal(sm, slot);
+      this.dropMask(sm, slot);
       (sm as any)[slot] = t;
       if (slot === 'map') sm.color?.setRGB(1, 1, 1);
       if (slot === 'roughnessMap') sm.roughness = 1;
@@ -1339,6 +1431,43 @@ export class Viewer {
     return { mesh: m, a: f.a, b: f.b, c: f.c, uv, ratio: triangleRatio(hit) };
   }
 
+  /** Outline + fill of the triangle under the cursor (Measure under cursor). */
+  private hiTri: THREE.Group | null = null;
+  highlightTri(hit: { mesh: THREE.Mesh; a: number; b: number; c: number } | null) {
+    if (!hit) {
+      if (this.hiTri?.visible) { this.hiTri.visible = false; this.dirty = true; }
+      return;
+    }
+    if (!this.hiTri) {
+      const g = new THREE.Group();
+      g.userData.h3helper = true;
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3));
+      const fill = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.28, depthTest: false, depthWrite: false, side: THREE.DoubleSide }));
+      const line = new THREE.LineLoop(geo, new THREE.LineBasicMaterial({ color: 0xffffff, depthTest: false, transparent: true }));
+      fill.renderOrder = line.renderOrder = 999;
+      fill.frustumCulled = line.frustumCulled = false;
+      g.add(fill, line);
+      this.scene.add(g);
+      this.hiTri = g;
+    }
+    const pos = ((this.hiTri.children[0] as THREE.Mesh).geometry.getAttribute('position')) as THREE.BufferAttribute;
+    const m = hit.mesh, p = new THREE.Vector3();
+    const uvA = m.geometry.getAttribute('uvView');
+    [hit.a, hit.b, hit.c].forEach((idx, k) => {
+      if (this.view === 'uv' && uvA) {
+        p.copy(U.uUVOrigin.value).addScaledVector(U.uUVRight.value, uvA.getX(idx)).addScaledVector(U.uUVUp.value, uvA.getY(idx));
+      } else {
+        m.getVertexPosition(idx, p);
+        m.localToWorld(p);
+      }
+      pos.setXYZ(k, p.x, p.y, p.z);
+    });
+    pos.needsUpdate = true;
+    this.hiTri.visible = true;
+    this.dirty = true;
+  }
+
   measureAt(ndc: THREE.Vector2): { ratio: number; uv: THREE.Vector2 | null; mesh: THREE.Mesh } | null {
     const p = this.pick(ndc);
     if (!p || p.ratio === null) return null;
@@ -1346,6 +1475,9 @@ export class Viewer {
   }
 
   // ---------------------------------------------------------------- loop
+  /** Frames drawn and CPU time spent drawing them, for the FPS indicator. */
+  renderCount = 0;
+  renderMs = 0;
   private lastCam = new THREE.Vector3(); private lastTgt = new THREE.Vector3(); private lastQuat = new THREE.Quaternion();
   private tick() {
     const dt = (this.clock.update(), this.clock.getDelta());
@@ -1395,7 +1527,10 @@ export class Viewer {
     if (changed || ao?.accumulating) {
       const r = this.renderer;
       // AO depends only on geometry and camera; the pipeline tracks both itself
+      const t0 = performance.now();
       if (ao) ao.render(false); else r.render(this.scene, this.camera);
+      this.renderCount++;
+      this.renderMs += performance.now() - t0;
       if (this.showGizmo && this.view !== 'uv') {
         this.viewHelper.center.copy(this.controls.target);
         r.autoClear = false;

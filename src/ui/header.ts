@@ -89,7 +89,7 @@ function overlays(): Overlay[] {
     { id: 'tangents', label: 'Tangents', icon: 'o_normals', on: ins.tangents, toggle: () => app.setInspect('tangents', !ins.tangents) },
     { id: 'skeleton', label: 'Skeleton', icon: 'armature', on: ins.skeleton, toggle: () => app.setInspect('skeleton', !ins.skeleton) },
   );
-  list.push({ id: 'measure', label: 'Measure under cursor', icon: 'o_measure', on: ui.measure, toggle: () => { ui.measure = !ui.measure; app.refresh(); } });
+  list.push({ id: 'measure', label: 'Measure under cursor', icon: 'o_measure', on: ui.measure, toggle: () => { ui.measure = !ui.measure; if (!ui.measure) { app.viewer.highlightTri(null); $('measure').hidden = true; } app.refresh(); } });
   return list;
 }
 /** The same pictogram on the toolbar and in the menu. */
@@ -110,7 +110,6 @@ export function overlaysMenu(anchor: HTMLElement, withToggles = false) {
       { label: 'Navigation gizmo', icon: 'o_gizmo', checked: ui.gizmo, keepOpen: true, onClick: () => app.setGizmo(!ui.gizmo) });
   }
   items.push({ label: 'Legends', icon: 'info', checked: ui.legends, keepOpen: true, onClick: () => { ui.legends = !ui.legends; app.refresh(); } });
-  items.push({ sep: true }, { label: 'Defaults and normals length…', icon: 'settings', key: 'Ctrl+,', onClick: () => app.openSettings('viewport') });
   openMenu(anchor, items, { width: withToggles ? 260 : 200 });
 }
 
@@ -121,8 +120,6 @@ function aoMenu(anchor: HTMLElement) {
     { label: 'Off', checked: v.aoMode === 'off', onClick: () => app.setAO('off') },
     { label: 'SSAO · fast, approximate', checked: v.aoMode === 'ssao', onClick: () => app.setAO('ssao') },
     { label: 'RTAO · ray traced, refines when still', checked: v.aoMode === 'rt', onClick: () => app.setAO('rt') },
-    { sep: true },
-    { label: 'Strength and light settings…', icon: 'settings', onClick: () => app.showInspTab('light') },
   ], { width: 260 });
 }
 
@@ -131,8 +128,7 @@ export function lightMenu(anchor: HTMLElement) {
   const items: MenuItem[] = [{ head: 'Light' }];
   for (const h of HDRIS) items.push({ label: h.name, checked: v.envId === h.id, onClick: () => app.useHdriPreset(h.id) });
   if (ui.customEnv) items.push({ label: 'File: ' + ui.customEnv, checked: v.envId === 'custom' });
-  items.push({ sep: true }, { label: 'Load HDRI (.hdr / .exr)…', icon: 'hdri', onClick: () => app.pickHdri() },
-    { label: 'Light settings…', icon: 'settings', onClick: () => app.showInspTab('light') });
+  items.push({ sep: true }, { label: 'Load HDRI (.hdr / .exr)…', icon: 'hdri', onClick: () => app.pickHdri() });
   openMenu(anchor, items, { width: 250 });
 }
 

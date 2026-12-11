@@ -8,7 +8,7 @@ import { type Doc, type DocState, loadState, saveState, recent, pushRecent, clea
 import { $, ic, esc, el, fmtInt, fmtBytes, splitExt, injectSprite, openMenu, closeMenu, menuOpen, toast, tipAttr, type MenuItem } from './ui/dom';
 import { app, ui, type InspTab } from './ui/state';
 import { renderHeader, updateAO, MODES } from './ui/header';
-import { applyPrefs, initSettings, toggleSettings, closeSettings, settingsOpen, unitsFor } from './ui/settings';
+import { applyPrefs, initSettings, toggleSettings, closeSettings, settingsOpen, unitsFor, prefs } from './ui/settings';
 import { renderInspector, slotAt, highlightSlot, SLOT_LABEL } from './ui/inspector';
 import { initNav, paintGizmo, renderLegends, initHover, hover, renderAnimBar, updateAnimBar, paintTicks, anim } from './ui/overlays';
 
@@ -801,7 +801,21 @@ new ResizeObserver(() => { renderHeader(); renderLegends(); paintTicks(); }).obs
 initNav(() => saveActive());
 initHover(() => renderStatus());
 
+// FPS indicator (Settings > Viewport): frames actually drawn; the viewport renders only on change
+let fpsT = performance.now(), fpsN = 0, fpsMs = 0;
+function updateFps() {
+  const box = $('fps');
+  box.hidden = !prefs.fps || !viewer.loaded && active?.kind !== 'image';
+  const now = performance.now();
+  if (now - fpsT < 500) return;
+  const n = viewer.renderCount - fpsN, ms = viewer.renderMs - fpsMs, dt = (now - fpsT) / 1000;
+  fpsT = now; fpsN = viewer.renderCount; fpsMs = viewer.renderMs;
+  if (box.hidden) return;
+  box.innerHTML = n ? `<b>${Math.round(n / dt)}</b> fps<span class="muted"> · ${(ms / n).toFixed(1)} ms</span>` : `<b>idle</b><span class="muted"> · renders on change</span>`;
+}
+
 function frameLoop() {
+  updateFps();
   if (viewer.loaded && viewer.view === 'model' && ui.gizmo) paintGizmo();
   updateAO();
   updateAnimBar();
