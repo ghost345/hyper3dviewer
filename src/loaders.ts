@@ -206,6 +206,63 @@ async function loadSplat(src: Source, renderer: THREE.WebGLRenderer): Promise<Ra
 
 type Raw = Omit<Loaded, 'missing' | 'settled'>;
 
+/**
+ * Black that the author did not ask for:
+ * - a texture that could not be found samples as black in WebGL and darkens everything it
+ *   multiplies: it is replaced by a neutral 1x1 stand-in (white, flat normal, no emission),
+ *   still listed as missing so Locate… works;
+ * - a black base colour that only multiplied a texture which is now missing, or that every
+ *   material of the file has (an exporter default), becomes neutral grey;
+ * - vertex colours that are all black (an empty colour channel) are ignored.
+ * A black colour that sits next to other colours, with no texture involved, is kept.
+ */
+const NEUTRAL: Record<string, number[]> = { normalMap: [128, 128, 255, 255], emissiveMap: [0, 0, 0, 255], bumpMap: [128, 128, 128, 255], displacementMap: [0, 0, 0, 255] };
+export function isMissingTexture(t: THREE.Texture): boolean {
+  return !!t.userData?.h3missing || !t.image || ((t.image as any).width === 0 && !(t as any).isDataTexture);
+}
+function fixBlack(root: THREE.Object3D) {
+  const mats = new Set<THREE.Material>();
+  root.traverse((o: any) => {
+    if (!o.isMesh) return;
+    for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (m) mats.add(m);
+    const c = o.geometry?.getAttribute?.('color') as THREE.BufferAttribute | undefined;
+    if (c && (Array.isArray(o.material) ? o.material : [o.material]).some((m: any) => m?.vertexColors)) {
+      let max = 0;
+      const step = Math.max(1, Math.floor(c.count / 5000));
+      for (let i = 0; i < c.count && max < 0.02; i += step) max = Math.max(max, c.getX(i), c.getY(i), c.getZ(i));
+      if (max < 0.02) for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (m) { m.vertexColors = false; m.needsUpdate = true; }
+    }
+  });
+  const black = (m: any) => m.color?.isColor && m.color.r + m.color.g + m.color.b < 0.01;
+  const lostMap = new Set<THREE.Material>();
+  for (const m of mats as Set<any>) {
+    for (const k in m) {
+      const t = m[k];
+      if (!t?.isTexture || t.isRenderTargetTexture || t.userData?.h3missing || !isMissingTexture(t)) continue;
+      const px = new Uint8Array(NEUTRAL[k] ?? [255, 255, 255, 255]);
+      const stand = new THREE.DataTexture(px, 1, 1, THREE.RGBAFormat);
+      stand.name = t.name || (t.image as any)?.src || '';
+      stand.userData = { ...t.userData, h3missing: true, h3sourceName: t.name };
+      stand.channel = t.channel;
+      stand.colorSpace = t.colorSpace;
+      stand.needsUpdate = true;
+      m[k] = stand;
+      m.needsUpdate = true;
+      if (k === 'map') lostMap.add(m);
+    }
+  }
+  const all = [...mats] as any[];
+  const allBlack = all.length > 0 && all.every((m) => black(m) && !m.map);
+  for (const m of all) {
+    if (!black(m)) continue;
+    if (lostMap.has(m) || (allBlack && !(m.emissive && m.emissive.r + m.emissive.g + m.emissive.b > 0))) {
+      m.color.setRGB(0.6, 0.6, 0.6);
+      m.userData.h3grey = true;
+      m.needsUpdate = true;
+    }
+  }
+}
+
 export async function loadModel(src: Source, renderer: THREE.WebGLRenderer): Promise<Loaded> {
   const missing: string[] = [];
   const mgr = makeManager(src, missing);
@@ -221,6 +278,7 @@ export async function loadModel(src: Source, renderer: THREE.WebGLRenderer): Pro
         if (t?.isTexture && !t.image && !t.isRenderTargetTexture && !missing.includes(t.name || k)) missing.push(`${m.name || 'material'}: ${k}`);
       }
     });
+    fixBlack(l.root);
   });
   return l;
 }

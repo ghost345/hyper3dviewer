@@ -4,7 +4,7 @@ import { $, ic, esc, el, fmt, fmtInt, fmtBytes, kv, option, section, seg, slider
 import { app, ui, type InspTab } from './state';
 import { MAP_SLOTS } from '../viewer';
 import { UNITS, RESOLUTIONS, uvSetMenu, lightName } from './header';
-import { extOf } from '../loaders';
+import { extOf, isMissingTexture } from '../loaders';
 
 export const SLOT_LABEL: Record<string, string> = {
   map: 'Base color', normalMap: 'Normal', roughnessMap: 'Roughness', metalnessMap: 'Metallic', aoMap: 'Ambient occlusion',
@@ -51,7 +51,7 @@ const texRes = (t: THREE.Texture) => {
   if (!i?.width) return '';
   return i.width === i.height ? `${i.width}²` : `${i.width}×${i.height}`;
 };
-const missing = (t: THREE.Texture) => !t.image || ((t.image as any).width === 0 && !(t as any).isDataTexture);
+const missing = isMissingTexture;
 
 /** Slot rows on screen, so an image dropped on one can replace that texture. */
 let slotTargets: { mat: THREE.Material; slot: string }[] = [];
