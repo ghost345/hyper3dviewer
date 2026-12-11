@@ -84,6 +84,20 @@ export function initNav(onEnd: () => void) {
   dragTool($('nav-pan'), (dx, dy) => v.panBy(dx, dy), undefined, onEnd);
   dragTool($('nav-zoom'), (_dx, dy) => v.zoomBy(dy), undefined, onEnd);
   $('nav-frame').onclick = () => v.frame();
+  const proj = $('nav-proj');
+  proj.onclick = () => app.setOrtho(!v.ortho);
+  paintProj();
+}
+
+/** Perspective / orthographic button: shows the current projection. */
+export function paintProj() {
+  const v = app.viewer, b = $('nav-proj');
+  const label = v.ortho ? 'Orthographic · click for perspective' : 'Perspective · click for orthographic';
+  b.innerHTML = ic(v.ortho ? 'ortho' : 'persp');
+  b.classList.toggle('on', v.ortho);
+  b.setAttribute('aria-label', label);
+  b.dataset.tip = label;
+  b.dataset.k = 'Numpad 5';
 }
 
 // ------------------------------------------------------------------ legends

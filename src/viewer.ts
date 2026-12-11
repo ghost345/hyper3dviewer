@@ -103,6 +103,19 @@ export class Viewer {
     this.renderer.toneMappingExposure = 1;
     this.camera = new THREE.PerspectiveCamera(40, 1, 0.01, 1000);
     this.camera.position.set(2, 1.5, 3);
+    // orthographic view: same camera and controls, an orthographic projection sized to the
+    // view at the orbit target, so framing matches and dolly still zooms
+    const perspUpdate = this.camera.updateProjectionMatrix.bind(this.camera);
+    this.camera.updateProjectionMatrix = () => {
+      const cam = this.camera;
+      if (!this.ortho) { perspUpdate(); return; }
+      const d = this.controls ? cam.position.distanceTo(this.controls.target) : 5;
+      const h = (d * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2)) / (cam.zoom || 1);
+      const w = h * cam.aspect;
+      cam.projectionMatrix.makeOrthographic(-w, w, h, -h, cam.near, cam.far);
+      cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
+      this.orthoDist = d;
+    };
     this.controls = new OrbitControls(this.camera, canvas);
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.15;
@@ -196,6 +209,7 @@ export class Viewer {
     if (mode !== 'off' && !this.ao) {
       this.ao = new AOPipeline(this.renderer, this.scene, this.camera);
       this.ao.setStrength(this.aoStrength);
+      this.ao.setOrtho(this.ortho);
       this.syncAO();
     }
     if (this.ao) this.ao.mode = mode;
@@ -1403,6 +1417,11 @@ export class Viewer {
   pick(ndc: THREE.Vector2): { mesh: THREE.Mesh; a: number; b: number; c: number; uv: THREE.Vector2 | null; ratio: number | null } | null {
     if (!this.meshes.length) return null;
     this.ray.setFromCamera(ndc, this.camera);
+    if (this.ortho) {
+      // parallel rays: start on the near plane under the cursor, look along the view
+      this.ray.ray.origin.set(ndc.x, ndc.y, -1).unproject(this.camera);
+      this.camera.getWorldDirection(this.ray.ray.direction);
+    }
     if (this.view === 'uv' && U.uMorph.value > 0.999) {
       // intersect the layout plane, convert to UV, look the triangle up
       const n = U.uUVNormal.value;
@@ -1512,6 +1531,16 @@ export class Viewer {
   }
 
   // ---------------------------------------------------------------- loop
+  ortho = false;
+  private orthoDist = 0;
+  setOrtho(v: boolean) {
+    this.ortho = v;
+    this.camera.updateProjectionMatrix();
+    this.ao?.setOrtho(v);
+    this.dirty = true;
+    this.onChange();
+  }
+
   /** Frames drawn and CPU time spent drawing them, for the FPS indicator. */
   renderCount = 0;
   renderMs = 0;
@@ -1520,6 +1549,11 @@ export class Viewer {
     const dt = (this.clock.update(), this.clock.getDelta());
     let busy = false;
     if (this.controls.update()) busy = true;
+    if (this.ortho && Math.abs(this.camera.position.distanceTo(this.controls.target) - this.orthoDist) > this.orthoDist * 1e-6) {
+      this.camera.updateProjectionMatrix();
+      busy = true;
+      this.dirty = true;
+    }
     // OrbitControls reports a change only past an absolute 1e-3 displacement, which is
     // several percent of a tiny model (BoomBox is 2 cm): compare relative to the view distance
     {

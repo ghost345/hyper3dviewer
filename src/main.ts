@@ -10,7 +10,7 @@ import { app, ui, type InspTab } from './ui/state';
 import { renderHeader, updateAO, MODES } from './ui/header';
 import { applyPrefs, initSettings, toggleSettings, closeSettings, settingsOpen, unitsFor, prefs } from './ui/settings';
 import { renderInspector, slotAt, highlightSlot, SLOT_LABEL } from './ui/inspector';
-import { initNav, paintGizmo, renderLegends, initHover, hover, renderAnimBar, updateAnimBar, paintTicks, anim } from './ui/overlays';
+import { initNav, paintProj, paintGizmo, renderLegends, initHover, hover, renderAnimBar, updateAnimBar, paintTicks, anim } from './ui/overlays';
 
 injectSprite();
 const viewer = new Viewer($('view') as HTMLCanvasElement);
@@ -503,6 +503,7 @@ Object.assign(app, {
   setNearest: (v: boolean) => { viewer.setNearest(v); refresh(); },
   setUnits: (u: number) => { viewer.units = u; saveActive(); refresh(); },
   setTexRes: (r: number) => { viewer.texRes = r; refresh(); },
+  setOrtho: (v: boolean) => { viewer.setOrtho(v); paintProj(); toast(v ? 'Orthographic' : 'Perspective', true); },
   openSettings: (s?: Parameters<typeof toggleSettings>[0]) => toggleSettings(s),
 });
 
@@ -675,7 +676,7 @@ function toggleHelp() {
     ['Ctrl+O', 'Open file'], ['Ctrl+W', 'Close tab'], ['Ctrl+Tab', 'Next tab'], ['← → PgUp PgDn', 'Previous / next file in folder'],
     ['M / U', 'Model / UV view'], ['1–8', 'Texture modes'], ['Shift+Z', 'See-through wireframe'], ['W', 'Wireframe on model'],
     ['V', 'Faces in UV view'], ['N', 'Pixelated texture filtering'], ['O', 'AO off / SSAO / RTAO'], ['G', 'Floor grid'],
-    ['F / Home', 'Frame all'], ['Numpad 1 3 7', 'Front / right / top (Ctrl: opposite)'], ['Numpad 2 4 6 8 / 9', 'Orbit 15° / other side'], ['Numpad + −', 'Zoom'], ['Numpad .', 'Frame selection'], ['I / Shift+I', 'Isolate / show all'],
+    ['F / Home', 'Frame all'], ['Numpad 1 3 7', 'Front / right / top (Ctrl: opposite)'], ['Numpad 2 4 6 8 / 9', 'Orbit 15° / other side'], ['Numpad 5', 'Perspective / orthographic'], ['Numpad + −', 'Zoom'], ['Numpad .', 'Frame selection'], ['I / Shift+I', 'Isolate / show all'],
     ['Esc', 'Deselect, close menu'], ['H', 'Hide panels'], ['Ctrl+F', 'Filter objects'], ['Space', 'Play / pause'],
     [', .', 'Previous / next frame'], ['Shift+, Shift+.', 'First / last frame'], ['L', 'Loop animation'], ['Ctrl+= Ctrl+− Ctrl+0', 'UI scale'],
     ['LMB / MMB', 'Orbit'], ['Shift+MMB', 'Pan'], ['Wheel / Ctrl+MMB', 'Zoom'], ['F1', 'This list'], ['Ctrl+,', 'Settings'],
@@ -908,6 +909,7 @@ window.addEventListener('keydown', (e) => {
   // the numpad is for the camera only (Blender-style): orbit in 15° steps, 9 = opposite side, +/- zoom
   const orb: Record<string, [number, number]> = { Numpad4: [-1, 0], Numpad6: [1, 0], Numpad8: [0, -1], Numpad2: [0, 1] };
   if (orb[e.code]) { viewer.orbitStep(orb[e.code][0] * 15, orb[e.code][1] * 15); e.preventDefault(); return; }
+  if (e.code === 'Numpad5') { app.setOrtho(!viewer.ortho); e.preventDefault(); return; }
   if (e.code === 'Numpad9') { viewer.orbitStep(180, 0); e.preventDefault(); return; }
   if (e.code === 'NumpadAdd' || e.code === 'NumpadSubtract') { viewer.zoomBy(e.code === 'NumpadAdd' ? -40 : 40); e.preventDefault(); return; }
   if (e.code.startsWith('Numpad')) return;

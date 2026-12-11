@@ -258,6 +258,7 @@ input { font: inherit; }
 .nb { all: unset; width: 28px; height: 28px; border-radius: 50%; background: rgba(58,58,58,.62); display: flex; align-items: center; justify-content: center; color: var(--h3d-text-2); touch-action: none; }
 .nb:hover { background: rgba(80,80,80,.8); color: var(--h3d-text); }
 .nb .i { width: 15px; height: 15px; }
+.nb.on { background: var(--h3d-accent-fill); color: #fff; }
 .nbs { display: flex; flex-direction: column; gap: 6px; }
 #app.rdrawer-open .nav { right: calc(var(--h3d-inspector-w) + 22px); }
 

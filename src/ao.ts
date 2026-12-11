@@ -242,6 +242,15 @@ export class AOPipeline {
   private rt: RTAOPass;
   mode: AOMode = 'ssao';
 
+  /** Fake orthographic projection on the viewer's camera: GTAO must reconstruct depth linearly. */
+  setOrtho(v: boolean) {
+    for (const p of [this.gtaoHalf, this.gtaoFull]) {
+      const m = (p as any).gtaoMaterial as THREE.ShaderMaterial;
+      m.defines.PERSPECTIVE_CAMERA = v ? 0 : 1;
+      m.needsUpdate = true;
+    }
+  }
+
   constructor(private renderer: THREE.WebGLRenderer, scene: THREE.Scene, private camera: THREE.PerspectiveCamera) {
     const size = renderer.getDrawingBufferSize(new THREE.Vector2());
     const target = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: 4 });

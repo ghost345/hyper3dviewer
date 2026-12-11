@@ -41,6 +41,7 @@ export interface App {
   setNearest(v: boolean): void;
   setUnits(u: number): void;
   setTexRes(r: number): void;
+  setOrtho(v: boolean): void;
   openSettings(section?: 'viewport' | 'textures' | 'units' | 'light' | 'interface'): void;
 }
 

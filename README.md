@@ -48,6 +48,7 @@ An image dropped onto a texture row in the Inspector replaces that texture; drop
 | Shift+Z | See-through wireframe display |
 | Numpad 1 / 3 / 7 (+Ctrl) | Front / right / top view (opposite side) |
 | Numpad 2 / 4 / 6 / 8, 9 | Orbit by 15°, jump to the other side |
+| Numpad 5 | Perspective / orthographic |
 | Numpad + / − | Zoom |
 | Numpad . | Frame selection |
 | Ctrl+, | Settings (defaults: viewport, FPS indicator, textures, units per format, light & AO, navigation) |
