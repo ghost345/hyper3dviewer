@@ -34,8 +34,10 @@ const baseOf = (url: string) => decodeURIComponent(url.split(/[?#]/)[0].split(/[
 export function makeManager(src: Source, missing: string[] = []): THREE.LoadingManager {
   let done: () => void = () => {};
   const settled = new Promise<void>((r) => (done = r));
+  const own = new Set(src.files?.values() ?? []);
   const mgr = new THREE.LoadingManager(() => done(), undefined, (url) => {
-    const name = url.startsWith('blob:') || url.startsWith('data:') ? 'embedded file' : decodeURIComponent(url.split(/[?#]/)[0].split(/[\\/]/).pop() || url);
+    // a relative name resolved against a dropped file's blob: URL is a missing file, not an embedded one
+    const name = url.startsWith('data:') || (url.startsWith('blob:') && (own.has(url) || !src.files)) ? 'embedded file' : decodeURIComponent(url.split(/[?#]/)[0].split(/[\\/]/).pop() || url);
     if (!missing.includes(name)) missing.push(name);
   });
   (mgr as any).settled = settled;
@@ -43,7 +45,6 @@ export function makeManager(src: Source, missing: string[] = []): THREE.LoadingM
   setTimeout(() => { if (!(mgr as any).h3started) done(); }, 0);
   mgr.onStart = () => ((mgr as any).h3started = true);
   if (src.files) {
-    const own = new Set(src.files.values());
     mgr.setURLModifier((url) => {
       // Relative names inside a dropped .gltf/.obj resolve against its blob: URL
       // ("blob:origin/texture.png"), so only our own blob URLs pass through untouched.

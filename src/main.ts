@@ -265,7 +265,12 @@ export async function openSource(src: Source, path: string | null = null, asImag
     if (platform.isDesktop) pushRecent(src.name, path);
     if (active === doc) activate(doc, true);
     else renderTabs();
-    if (doc.loaded) doc.loaded.settled.then(() => { if (active === doc) { viewer.onChange(); refresh(); } captureThumb(doc); });
+    if (doc.loaded) doc.loaded.settled.then(() => {
+      if (active === doc) { viewer.onChange(); refresh(); }
+      captureThumb(doc);
+      const n = doc.loaded?.missing.length ?? 0;
+      if (n && !platform.isDesktop) toast(`${n} file${n > 1 ? 's' : ''} not found. Open the model with its textures, or drop its folder.`);
+    });
     else captureThumb(doc);
     toast(`${src.name} · ${doc.loadTime.toFixed(2)} s`, true);
   } catch (e: any) {
@@ -281,6 +286,8 @@ export async function openSource(src: Source, path: string | null = null, asImag
 function explainError(name: string, msg: string) {
   const ext = extOf(name);
   if (/FBX version|ASCII/i.test(msg) && ext === 'fbx') return 'This FBX version or ASCII FBX is not supported. Re-export from your DCC as binary FBX 2013 or newer.';
+  const ref = /Failed to load (?:buffer|resource)\s*"([^"]+)"/i.exec(msg)?.[1];
+  if (ref && !platform.isDesktop) return `It needs “${ref}”, which was not opened with it. In the browser a model only sees the files opened together with it: select the model with its .bin and texture files, or drop the whole folder onto the window.`;
   if (/fetch|404|not found|Failed to load/i.test(msg)) return 'The file could not be read. It may have been moved, renamed or locked by another program.';
   if (!MODEL_EXTS.includes(ext) && !IMAGE_EXTS.includes(ext)) return `“.${ext}” is not a supported format.`;
   return 'The importer could not read this file. It may be damaged or use a feature the importer does not support.';
@@ -370,7 +377,33 @@ window.addEventListener('drop', (e) => {
   e.preventDefault();
   drop.hidden = true;
   highlightSlot(null);
-  if (e.dataTransfer?.files.length) openFileList([...e.dataTransfer.files], { x: e.clientX, y: e.clientY });
+  const dt = e.dataTransfer;
+  if (!dt?.files.length) return;
+  const pos = { x: e.clientX, y: e.clientY };
+  const entries = [...dt.items].map((i) => i.webkitGetAsEntry?.()).filter((x): x is FileSystemEntry => !!x);
+  if (entries.some((x) => x.isDirectory)) filesOf(entries).then((f) => openFileList(f, pos));
+  else openFileList([...dt.files], pos);
+});
+/** Every file in the dropped files and folders (folders recursively), so a .gltf finds its .bin and textures. */
+async function filesOf(entries: FileSystemEntry[]): Promise<File[]> {
+  const out: File[] = [];
+  const walk = async (en: FileSystemEntry): Promise<void> => {
+    if (en.isFile) out.push(await new Promise<File>((res, rej) => (en as FileSystemFileEntry).file(res, rej)));
+    else if (en.isDirectory) {
+      const rd = (en as FileSystemDirectoryEntry).createReader();
+      for (;;) {
+        const batch = await new Promise<FileSystemEntry[]>((res, rej) => rd.readEntries(res, rej));
+        if (!batch.length) break;
+        for (const c of batch) await walk(c);
+      }
+    }
+  };
+  for (const en of entries) await walk(en);
+  return out;
+}
+window.addEventListener('vite:preloadError', () => {
+  // A new version was published while this page was open: its old code chunks are gone.
+  if (!sessionStorage.getItem('h3.reloaded')) { sessionStorage.setItem('h3.reloaded', '1'); location.reload(); }
 });
 platform.onDrop?.((paths, hovering, pos) => {
   drop.hidden = !hovering;
