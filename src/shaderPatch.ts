@@ -6,6 +6,8 @@ import * as THREE from 'three';
  */
 export const U = {
   uMorph: { value: 0 },
+  uClayColor: { value: new THREE.Color().setRGB(0.7, 0.42, 0.33, THREE.SRGBColorSpace) },
+
   uUVOrigin: { value: new THREE.Vector3() },
   uUVRight: { value: new THREE.Vector3(1, 0, 0) },
   uUVUp: { value: new THREE.Vector3(0, 1, 0) },
@@ -37,6 +39,41 @@ export const TexMode = {
 
 /** Material channel shown instead of the shaded result (0 = normal shading). */
 export const MatView = { Off: 0, BaseColor: 1, Roughness: 2, Metallic: 3, Normal: 4, AO: 5, Emissive: 6, Alpha: 7, UV: 8, TangentNormal: 9 } as const;
+
+/**
+ * Clay: a sculpting look in the spirit of ZBrush matcaps and 3ds Max clay. Lights are fixed to
+ * the camera (like a matcap), so the environment and exposure do not change it: wrapped key
+ * light, soft fill, waxy sheen, rim, and screen-space curvature that darkens cavities and lifts
+ * edges, so sculpted detail reads at any distance.
+ */
+const CLAY = /* glsl */ `
+#if defined( H3_NORMAL ) && defined( H3_VIEWPOS )
+if ( uTexMode == 6 && uMatView == 0 && uMorph < 0.001 ) {
+  vec3 cn = normalize( normal );
+  vec3 cv = normalize( vViewPosition );
+  vec3 cp = - vViewPosition;
+  vec3 L1 = normalize( vec3( -0.65, 0.75, 0.35 ) );
+  vec3 L2 = normalize( vec3( 0.8, -0.1, 0.35 ) );
+  float key = max( ( dot( cn, L1 ) + 0.15 ) / 1.15, 0.0 );
+  key = key * key * ( 3.0 - 2.0 * key );
+  float fill = max( dot( cn, L2 ), 0.0 );
+  float top = 0.5 + 0.5 * cn.y;
+  vec3 base = uClayColor;
+  // shadow side keeps a little warm bounce, like wax
+  vec3 col = base * ( 0.02 + 0.04 * top + 0.85 * key + 0.10 * fill + 0.08 * max( cn.z, 0.0 ) ) + base * base * 0.05;
+  vec3 hv = normalize( L1 + cv );
+  float nh = max( dot( cn, hv ), 0.0 );
+  col += vec3( 0.35 ) * pow( nh, 56.0 ) + mix( base, vec3( 1.0 ), 0.5 ) * 0.10 * pow( nh, 8.0 );
+  float rim = pow( 1.0 - max( dot( cn, cv ), 0.0 ), 4.0 );
+  col += mix( base, vec3( 1.0 ), 0.3 ) * 0.18 * rim * ( 0.4 + 0.6 * top );
+  vec3 dpx = dFdx( cp ), dpy = dFdy( cp );
+  float den = max( dot( dpx, dpx ) + dot( dpy, dpy ), 1e-24 );
+  float curv = ( dot( dFdx( cn ), dpx ) + dot( dFdy( cn ), dpy ) ) / sqrt( den );
+  col *= clamp( 1.0 + 2.8 * clamp( curv, -0.4, 0.4 ), 0.3, 1.5 );
+  gl_FragColor = linearToOutputTexel( vec4( col, 1.0 ) );
+}
+#endif
+`;
 
 const MATVIEW = /* glsl */ `
 if ( uMatView > 0 ) {
@@ -123,6 +160,7 @@ transformedNormal = normalize( mix( transformedNormal, ( viewMatrix * vec4( uUVN
 
 const FRAG_HEAD = /* glsl */ `
 uniform int uTexMode;
+uniform vec3 uClayColor;
 uniform float uCheckerScale;
 uniform sampler2D uUserTex;
 uniform sampler2D uLabels;
@@ -279,8 +317,9 @@ export function patchMaterial(mat: THREE.Material, opts: { mode?: 'surface' | 'w
       const hasNormal = f.includes('#include <normal_fragment_begin>');
       // material channel view goes after colorspace conversion so data values stay raw
       const anchor = f.includes('#include <colorspace_fragment>') ? '#include <colorspace_fragment>' : '#include <dithering_fragment>';
-      f = f.replace(anchor, anchor + '\n' + MATVIEW);
-      shader.fragmentShader = (emissive ? '#define H3_EMISSIVE\n' : '') + (hasNormal ? '#define H3_NORMAL\n' : '') + FRAG_HEAD + f
+      const viewPos = f.includes('vViewPosition') || /lights_(lambert|phong|toon)_pars_fragment/.test(f);
+      f = f.replace(anchor, anchor + '\n' + CLAY + MATVIEW);
+      shader.fragmentShader = (emissive ? '#define H3_EMISSIVE\n' : '') + (hasNormal ? '#define H3_NORMAL\n' : '') + (viewPos ? '#define H3_VIEWPOS\n' : '') + FRAG_HEAD + f
         .replace('#include <map_fragment>', FRAG_MAP)
         // Diagnostic textures must read as plain diffuse: drop metal, glow and clear-coat effects.
         .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n if ( uTexMode > 0 && uMatView == 0 ) metalnessFactor = 0.0;')
