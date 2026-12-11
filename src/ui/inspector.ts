@@ -1,6 +1,6 @@
 /** Inspector panel: Material / UV / Light / Info tabs (Image for a texture-only tab). */
 import * as THREE from 'three';
-import { $, ic, esc, el, fmt, fmtInt, unitName, fmtBytes, kv, option, section, seg, slider, tipAttr, openMenu, toast } from './dom';
+import { $, ic, esc, el, fmt, fmtInt, fmt2, unitName, fmtBytes, kv, option, section, seg, slider, tipAttr, openMenu, toast } from './dom';
 import { app, ui, type InspTab } from './state';
 import { MAP_SLOTS } from '../viewer';
 import { UNITS, RESOLUTIONS, uvSetMenu, lightName } from './header';
@@ -214,7 +214,7 @@ function renderUV(body: HTMLElement) {
     const tiles = [...s.total.tiles].sort((a, b) => a - b);
     const g = el('div', 'kg');
     g.style.paddingTop = '2px';
-    g.innerHTML = [['Median', fmt(pxm(s.median)) + ' px/' + un], ['Average', fmt(pxm(s.total.ratio)) + ' px/' + un], ['1 tile', fmt(v.toDisp(1 / s.median)) + ' ' + un], ['UDIM', tiles.length > 3 ? tiles.slice(0, 2).join(' · ') + ' …' : tiles.join(' · ') || '—']]
+    g.innerHTML = [['Median', fmt2(pxm(s.median)) + ' px/' + un], ['Average', fmt2(pxm(s.total.ratio)) + ' px/' + un], ['1 tile', fmt2(v.toDisp(1 / s.median)) + ' ' + un], ['UDIM', tiles.length > 3 ? tiles.slice(0, 2).join(' · ') + ' …' : tiles.join(' · ') || '—']]
       .map(([k, val]) => `<div><span class="k">${k}</span><span class="v" title="${esc(tiles.join(', '))}">${esc(val)}</span></div>`).join('');
     body.appendChild(g);
     if (s.meshes.length > 1) {
@@ -229,7 +229,7 @@ function renderUV(body: HTMLElement) {
         const col = k >= 1.19 ? '#ff9a8c' : k <= 0.84 ? '#8fb0ff' : '#ececec';
         const tr = document.createElement('tr');
         if (m.mesh && v.selected.has(m.mesh)) tr.className = 'sel';
-        tr.innerHTML = `<th style="font-weight:400" title="${esc(m.name)}">${esc(m.name)}</th><td class="n">${fmt(pxm(m.ratio))}</td>` +
+        tr.innerHTML = `<th style="font-weight:400" title="${esc(m.name)}">${esc(m.name)}</th><td class="n">${fmt2(pxm(m.ratio))}</td>` +
           `<td class="n"><span class="bar" style="width:${Math.round(6 + 26 * Math.min(k / maxR, 1))}px;background:${col}"></span>${k.toFixed(2)}×</td>`;
         tr.onclick = () => m.mesh && app.tree.select(m.mesh, true);
         tb.appendChild(tr);
@@ -326,7 +326,7 @@ function renderInfo(body: HTMLElement) {
   add('Clips', String(l.clips.length));
   add('UV sets', String(v.uvChannels.length));
   const un = unitName(v.dispUnits);
-  add('Bounds', `${fmt(v.toDisp(size.x))} × ${fmt(v.toDisp(size.y))} × ${fmt(v.toDisp(size.z))} ${un}`);
+  add('Bounds', `${fmt2(v.toDisp(size.x))} × ${fmt2(v.toDisp(size.y))} × ${fmt2(v.toDisp(size.z))} ${un}`);
   if (l.missing.length) {
     body.appendChild(section('warn', 'Missing textures', `<span class="warn">${l.missing.length}</span>`));
     lines.push('', 'Missing textures');

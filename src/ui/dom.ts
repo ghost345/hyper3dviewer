@@ -21,6 +21,8 @@ export const fmtInt = (n: number) => Math.round(n).toLocaleString('en-US').repla
 export const fmt = (v: number, d = 2) => (Math.abs(v) >= 1000 ? fmtInt(v) : v.toPrecision(Math.max(d, 3)).replace(/\.?0+$/, ''));
 /** Short name of a scene unit (meters per unit). Lengths and densities are shown in it. */
 export const unitName = (u: number) => ({ 1: 'm', 0.01: 'cm', 0.001: 'mm', 0.0254: 'in' } as Record<number, string>)[u] ?? 'u';
+/** Fixed two decimals with space thousands, for densities and lengths. */
+export const fmt2 = (v: number) => v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).replace(/,/g, ' ');
 export const fmtK = (n: number) => (n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e4 ? (n / 1e3).toFixed(1) + 'k' : fmtInt(n));
 export const fmtBytes = (b: number) => (b >= 1 << 20 ? (b / (1 << 20)).toFixed(1) + ' MB' : (b / 1024).toFixed(0) + ' KB');
 
