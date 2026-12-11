@@ -40,6 +40,7 @@ export interface App {
   setGizmo(v: boolean): void;
   setNearest(v: boolean): void;
   setUnits(u: number): void;
+  setDispUnits(u: number): void;
   setTexRes(r: number): void;
   setOrtho(v: boolean): void;
   openSettings(section?: 'viewport' | 'textures' | 'units' | 'light' | 'interface'): void;

@@ -51,7 +51,7 @@ tree.onShowTextures = () => { ui.scope = 'sel'; showInspTab('material'); };
 tree.onSelect = () => refreshPanels();
 
 function captureState(): DocState {
-  return { cam: viewer.getCameraState(), view: viewer.view, texMode: viewer.texMode, matView: viewer.matView, uvChannel: viewer.uvChannel, units: viewer.units };
+  return { cam: viewer.getCameraState(), view: viewer.view, texMode: viewer.texMode, matView: viewer.matView, uvChannel: viewer.uvChannel, units: viewer.units, disp: viewer.dispUnits };
 }
 
 function saveActive() {
@@ -82,6 +82,7 @@ function activate(doc: Doc, first = false) {
   } else {
     const st = doc.state;
     viewer.units = st?.units ?? unitsFor(doc.name, doc.loaded.unitHint);
+    viewer.dispUnits = st?.disp ?? prefs.dispUnits;
     const view = viewer.view;
     if (viewer.userTex?.userData.h3borrowed) viewer.clearUserTexture();
     viewer.setModel(doc.loaded);
@@ -186,6 +187,7 @@ function tabMenu(d: Doc, e: MouseEvent) {
   openMenu({ x: e.clientX, y: e.clientY }, [
     { label: 'Refresh tab', icon: 'restore', key: platform.isDesktop ? 'F5' : undefined, onClick: () => reloadDoc(d) },
     { label: 'Copy path', icon: 'link', disabled: !d.path, title: d.path ? undefined : 'Files dropped into the browser have no path', onClick: () => navigator.clipboard.writeText(d.path!).then(() => toast('Path copied', true), () => toast('Cannot copy to the clipboard')) },
+    { label: 'Open in Explorer', icon: 'open', disabled: !d.path || !platform.reveal, title: d.path ? undefined : 'Files dropped into the browser have no path', onClick: () => platform.reveal!(d.path!).catch((err) => toast('Cannot open Explorer: ' + err)) },
     { sep: true },
     { label: 'Close', key: 'Ctrl+W', onClick: () => closeDoc(d) },
     { label: 'Close all tabs', disabled: !docs.length, onClick: closeAll },
@@ -573,6 +575,7 @@ Object.assign(app, {
   setGizmo: (v: boolean) => { ui.gizmo = v; $('nav').hidden = !v || viewer.view === 'uv'; refresh(); },
   setNearest: (v: boolean) => { viewer.setNearest(v); refresh(); },
   setUnits: (u: number) => { viewer.units = u; saveActive(); refresh(); },
+  setDispUnits: (u: number) => { viewer.dispUnits = u; saveActive(); refresh(); },
   setTexRes: (r: number) => { viewer.texRes = r; refresh(); },
   setOrtho: (v: boolean) => { viewer.setOrtho(v); paintProj(); toast(v ? 'Orthographic' : 'Perspective', true); },
   openSettings: (s?: Parameters<typeof toggleSettings>[0]) => toggleSettings(s),

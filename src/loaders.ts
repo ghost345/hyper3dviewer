@@ -151,7 +151,7 @@ async function loadOCCT(src: Source, ext: string): Promise<Raw> {
     parent.add(g);
   };
   build(res.root, group);
-  group.scale.setScalar(0.001); // mm -> m
+  // STEP/IGES are millimeters: left as is, the file-units setting (default mm) gives the real size
   return { root: group, clips: [] };
 }
 

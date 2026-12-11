@@ -28,6 +28,7 @@ export interface DocState {
   matView?: number;
   uvChannel?: string;
   units?: number;
+  disp?: number;
   t?: number; // last used, ms
 }
 

@@ -51,6 +51,25 @@ fn assoc_apply(all: Vec<String>, default: Vec<String>, thumbs: bool) -> Result<V
     assoc::apply(&all, &default, thumbs)
 }
 
+/// Opens Explorer with the file selected.
+#[tauri::command]
+fn reveal_in_explorer(path: String) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        std::process::Command::new("explorer.exe")
+            .raw_arg(format!("/select,\"{}\"", path.replace('/', "\\")))
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+    #[cfg(not(windows))]
+    {
+        let dir = PathBuf::from(&path).parent().map(|p| p.to_path_buf()).unwrap_or_default();
+        std::process::Command::new("xdg-open").arg(dir).spawn().map(|_| ()).map_err(|e| e.to_string())
+    }
+}
+
 #[tauri::command]
 fn assoc_open_default_apps() {
     assoc::open_default_apps()
@@ -77,7 +96,7 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_dialog::init())
         .manage(InitialFile(Mutex::new(file_arg(&args))))
-        .invoke_handler(tauri::generate_handler![initial_file, list_siblings, assoc_status, assoc_apply, assoc_open_default_apps])
+        .invoke_handler(tauri::generate_handler![initial_file, list_siblings, assoc_status, assoc_apply, assoc_open_default_apps, reveal_in_explorer])
         .run(tauri::generate_context!())
         .expect("error while running Hyper3DViewer");
 }

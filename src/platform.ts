@@ -17,6 +17,7 @@ export interface Platform {
   setZoom?(k: number): void;
   fileSize?(path: string): Promise<number | null>;
   /** Windows file associations and Explorer previews (Settings > Files). */
+  reveal?(path: string): Promise<void>;
   assoc?: {
     status(exts: string[]): Promise<AssocStatus>;
     apply(all: string[], def: string[], thumbs: boolean): Promise<string[]>;
@@ -58,6 +59,7 @@ function tauriPlatform(): Platform {
       const { invoke } = await core;
       return invoke<string[]>('list_siblings', { path, exts });
     },
+    reveal: async (path) => (await core).invoke<void>('reveal_in_explorer', { path }),
     assoc: {
       status: async (exts) => (await core).invoke<AssocStatus>('assoc_status', { exts }),
       apply: async (all, def, thumbs) => (await core).invoke<string[]>('assoc_apply', { all, default: def, thumbs }),

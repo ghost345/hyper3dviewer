@@ -61,8 +61,27 @@ export class Viewer {
   texMode: number = TexMode.Material;
   wireOnModel = false;
   wireInUV = true;
+  /** meters per file unit (how the file's numbers are read) */
   units = 1;
-  texRes = 2048;
+  /** meters per display unit (lengths and densities are shown in it) */
+  dispUnits = 1;
+  /** texture resolution for texel density; 0 = auto (largest base color texture of the model) */
+  texRes = 0;
+  get densityRes(): number {
+    if (this.texRes) return this.texRes;
+    let best = 0;
+    for (const m of this.meshes) {
+      for (const mat of (Array.isArray(m.material) ? m.material : [m.material]) as any[]) {
+        const img = mat?.userData?.h3orig?.map?.image ?? mat?.map?.image;
+        if (img && !mat.map?.userData?.h3missing) best = Math.max(best, img.width || 0, img.height || 0);
+      }
+    }
+    return best || 2048;
+  }
+  /** px per display unit for a UV ratio given in UV units per file unit */
+  pxPer(ratio: number): number { return (ratio * this.densityRes / this.units) * this.dispUnits; }
+  /** a length in file units, converted to display units */
+  toDisp(len: number): number { return (len * this.units) / this.dispUnits; }
   stats: ReturnType<typeof computeUVStats> | null = null;
   onChange: () => void = () => {};
 

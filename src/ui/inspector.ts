@@ -203,18 +203,18 @@ function renderUV(body: HTMLElement) {
   body.appendChild(ddRow('UV set', v.uvChannels.length ? `UV ${i} · ${v.uvChannel}` : 'none', (a) => uvSetMenu(a)));
   const s = v.stats;
   body.appendChild(section('m_density', 'Texel density', v.selected.size ? 'selection highlighted' : 'all objects'));
-  body.appendChild(ddRow('Resolution', v.texRes + ' px', (a) => openMenu(a, [{ head: 'Texture resolution' }, ...RESOLUTIONS.map((r) => ({ label: r + ' px', checked: r === v.texRes, onClick: () => app.setTexRes(r) }))])));
-  body.appendChild(ddRow('Scene units', UNITS.find((u) => u[0] === v.units)?.[2] ?? '?', (a) => openMenu(a, [{ head: 'Scene units' }, ...UNITS.map(([k, , n]) => ({ label: n, checked: k === v.units, onClick: () => app.setUnits(k) }))])));
+  body.appendChild(ddRow('Resolution', (v.texRes ? '' : 'Auto · ') + v.densityRes + ' px', (a) => openMenu(a, [{ head: 'Texture resolution' }, { label: 'Auto (largest base color)', checked: !v.texRes, onClick: () => app.setTexRes(0) }, ...RESOLUTIONS.map((r) => ({ label: r + ' px', checked: r === v.texRes, onClick: () => app.setTexRes(r) }))])));
+  body.appendChild(ddRow('Show in', UNITS.find((u) => u[0] === v.dispUnits)?.[2] ?? '?', (a) => openMenu(a, [{ head: 'Show lengths in' }, ...UNITS.map(([k, , n]) => ({ label: n, checked: k === v.dispUnits, onClick: () => app.setDispUnits(k) }))])));
+  body.appendChild(ddRow('File units', UNITS.find((u) => u[0] === v.units)?.[2] ?? '?', (a) => openMenu(a, [{ head: 'File is in' }, ...UNITS.map(([k, , n]) => ({ label: n, checked: k === v.units, onClick: () => app.setUnits(k) }))])));
   if (!s || !s.total.tris) {
     body.appendChild(el('div', 'emp', ic('warn') + '<span>No UV coordinates in this file: density, distortion and UV view need UVs.</span>'));
   } else {
-    const un = unitName(v.units), res = v.texRes;
-    // per scene unit: the numbers read in the file's own unit (px/cm for a cm file)
-    const pxm = (r: number) => r * res;
+    const un = unitName(v.dispUnits);
+    const pxm = (r: number) => v.pxPer(r);
     const tiles = [...s.total.tiles].sort((a, b) => a - b);
     const g = el('div', 'kg');
     g.style.paddingTop = '2px';
-    g.innerHTML = [['Median', fmt(pxm(s.median)) + ' px/' + un], ['Average', fmt(pxm(s.total.ratio)) + ' px/' + un], ['1 tile', fmt(1 / s.median) + ' ' + un], ['UDIM', tiles.length > 3 ? tiles.slice(0, 2).join(' · ') + ' …' : tiles.join(' · ') || '—']]
+    g.innerHTML = [['Median', fmt(pxm(s.median)) + ' px/' + un], ['Average', fmt(pxm(s.total.ratio)) + ' px/' + un], ['1 tile', fmt(v.toDisp(1 / s.median)) + ' ' + un], ['UDIM', tiles.length > 3 ? tiles.slice(0, 2).join(' · ') + ' …' : tiles.join(' · ') || '—']]
       .map(([k, val]) => `<div><span class="k">${k}</span><span class="v" title="${esc(tiles.join(', '))}">${esc(val)}</span></div>`).join('');
     body.appendChild(g);
     if (s.meshes.length > 1) {
@@ -325,8 +325,8 @@ function renderInfo(body: HTMLElement) {
   if (bones) add('Bones', String(bones));
   add('Clips', String(l.clips.length));
   add('UV sets', String(v.uvChannels.length));
-  const un = unitName(v.units);
-  add('Bounds', `${fmt(size.x)} × ${fmt(size.y)} × ${fmt(size.z)} ${un}`);
+  const un = unitName(v.dispUnits);
+  add('Bounds', `${fmt(v.toDisp(size.x))} × ${fmt(v.toDisp(size.y))} × ${fmt(v.toDisp(size.z))} ${un}`);
   if (l.missing.length) {
     body.appendChild(section('warn', 'Missing textures', `<span class="warn">${l.missing.length}</span>`));
     lines.push('', 'Missing textures');

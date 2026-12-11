@@ -30,11 +30,13 @@ const DEFAULTS = {
   // textures
   nearest: false,
   flipY: false,
-  texRes: 2048,
+  texRes: 0, // auto
   checkerScale: 8,
   distMax: 3,
   // units
   units: { fbx: 0.01, obj: 1, mesh: 1, cad: 0.001, other: 1 } as Record<string, number>,
+  dispUnits: 1,
+  v: 2,
   // light and AO
   env: 'soft',
   exposure: 0,
@@ -52,6 +54,8 @@ export type Prefs = typeof DEFAULTS;
 function load(): Prefs {
   try {
     const s = JSON.parse(localStorage.getItem('h3.prefs') ?? '{}');
+    // v2: density resolution became Auto by default (older saves always held 2048)
+    if (!s.v) { delete s.texRes; s.v = 2; }
     return { ...DEFAULTS, ...s, units: { ...DEFAULTS.units, ...(s.units ?? {}) } };
   } catch {
     return structuredClone(DEFAULTS);
@@ -200,18 +204,22 @@ const BODY: Record<Section, (b: HTMLElement) => void> = {
       segRow('Normal maps', [['gl', 'OpenGL (Y+)'], ['dx', 'DirectX (Y−)']], prefs.flipY ? 'dx' : 'gl', (x) => set('flipY', x === 'dx', () => v.setNormalFlipY(x === 'dx'), true)),
       note('Most files do not say which convention their normal maps use. Pick the one your pipeline uses; Flip normal Y in the Material tab still overrides it per file.'),
       head('UV diagnostics'),
-      ddRow('Density resolution', prefs.texRes + ' px', [512, 1024, 2048, 4096, 8192].map((r) => [r + ' px', () => set('texRes', r, () => { v.texRes = r; }, true), r === prefs.texRes])),
+      ddRow('Density resolution', prefs.texRes ? prefs.texRes + ' px' : 'Auto', [0, 512, 1024, 2048, 4096, 8192].map((r) => [r ? r + ' px' : 'Auto (from the model\'s textures)', () => set('texRes', r, () => { v.texRes = r; }, true), r === prefs.texRes])),
       ddRow('Checker scale', String(prefs.checkerScale), [4, 8, 16, 32, 64, 128].map((r) => [String(r), () => set('checkerScale', r, () => v.setCheckerScale(r), true), r === prefs.checkerScale])),
       ddRow('Distortion red at', prefs.distMax + '×', [1.5, 2, 3, 4].map((r) => [r + '×', () => set('distMax', r, () => v.setDistMax(r), true), r === prefs.distMax])),
     );
   },
   units(b) {
-    b.append(note('Used when a file does not state its units. glTF is always meters; USD files carry their own scale.'));
+    const v = app.viewer;
+    b.append(ddRow('Show lengths in', UNIT_CHOICES.find((u) => u[0] === prefs.dispUnits)?.[1] ?? '?', UNIT_CHOICES.map(([k, n]) => [n, () => set('dispUnits', k, () => { v.dispUnits = k; }, true), k === prefs.dispUnits])));
+    b.append(note('Texel density, bounds and measurements are shown in this unit. The model keeps its real size.'));
+    b.append(head('File units'));
+    b.append(note('How the numbers in a file are read when it does not state its units. glTF is always meters; USD files carry their own scale.'));
     for (const [id, label] of UNIT_GROUPS) {
       const cur = prefs.units[id];
       b.append(ddRow(label, UNIT_CHOICES.find((u) => u[0] === cur)?.[1] ?? '?', UNIT_CHOICES.map(([k, n]) => [n, () => set('units', { ...prefs.units, [id]: k }, undefined, true), k === cur])));
     }
-    b.append(note('The Units menu in the UV tab changes the open file only.'));
+    b.append(note('The unit menus in the UV tab change the open file only.'));
   },
   light(b) {
     const v = app.viewer;
