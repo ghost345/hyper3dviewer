@@ -36,9 +36,9 @@ setBtn('btn-isolate', 'isolate', 'Isolate selection', 'I');
 setBtn('btn-showall', 'showall', 'Show all', 'Shift+I');
 setBtn('btn-collapse', 'collapse', 'Collapse all');
 $('filter-ic').outerHTML = ic('search');
-$('wc-min').innerHTML = ic('min');
-$('wc-max').innerHTML = ic('max');
-$('wc-close').innerHTML = ic('close');
+$('wc-min').innerHTML = ic('wmin');
+$('wc-max').innerHTML = ic('wmax');
+$('wc-close').innerHTML = ic('wclose');
 
 // ------------------------------------------------------------------ tabs (open documents)
 let currentPath: string | null = null;
@@ -804,7 +804,7 @@ if (platform.win) {
   $('wc-max').onclick = () => platform.win!.toggleMaximize();
   $('wc-close').onclick = () => { saveActive(); platform.win!.close(); };
   platform.win.onResize((max) => {
-    $('wc-max').innerHTML = ic(max ? 'restore' : 'max');
+    $('wc-max').innerHTML = ic(max ? 'wrestore' : 'wmax');
     $('wc-max').setAttribute('aria-label', max ? 'Restore' : 'Maximize');
   });
   $('drag').addEventListener('dblclick', () => platform.win!.toggleMaximize());

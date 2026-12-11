@@ -112,7 +112,9 @@ input { font: inherit; }
 .wc { all: unset; width: 40px; height: 31px; display: flex; align-items: center; justify-content: center; color: var(--h3d-text-2); flex: none; }
 .wc:hover { background: var(--h3d-control-hover); color: var(--h3d-text); }
 .wc.cl:hover { background: #c42b1c; color: #fff; }
-.wc .i { width: 14px; height: 14px; stroke-width: 1.2; }
+.wc { width: 46px; }
+/* Windows 11 caption glyphs: 10 px, 1 px strokes */
+.wc .i { width: 10px; height: 10px; stroke-width: 1; }
 
 /* ------------------------------------------------------------------ side panels */
 .lp, .rp { flex: none; background: var(--h3d-bar); display: flex; flex-direction: column; min-height: 0; position: relative; }
