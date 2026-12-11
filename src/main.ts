@@ -8,6 +8,7 @@ import { type Doc, type DocState, loadState, saveState, recent, pushRecent, clea
 import { $, ic, esc, el, fmtInt, fmtBytes, splitExt, injectSprite, openMenu, closeMenu, menuOpen, toast, tipAttr, type MenuItem } from './ui/dom';
 import { app, ui, type InspTab } from './ui/state';
 import { renderHeader, updateAO, MODES } from './ui/header';
+import { applyPrefs, initSettings, toggleSettings, closeSettings, settingsOpen, unitsFor } from './ui/settings';
 import { renderInspector, slotAt, highlightSlot, SLOT_LABEL } from './ui/inspector';
 import { initNav, paintGizmo, renderLegends, initHover, hover, renderAnimBar, updateAnimBar, paintTicks, anim } from './ui/overlays';
 
@@ -29,6 +30,7 @@ setBtn('btn-open', 'open', 'Open file', 'Ctrl+O');
 setBtn('btn-recent', 'recent', 'Recent files', undefined, ic('chev', 'cv'));
 setBtn('btn-scene', 'sideL', 'Scene panel', 'H hides both');
 setBtn('btn-insp', 'sideR', 'Inspector panel', 'H hides both');
+setBtn('btn-settings', 'settings', 'Settings', 'Ctrl+,');
 setBtn('btn-help', 'help', 'Keyboard shortcuts', 'F1');
 setBtn('btn-isolate', 'isolate', 'Isolate selection', 'I');
 setBtn('btn-showall', 'showall', 'Show all', 'Shift+I');
@@ -79,7 +81,7 @@ function activate(doc: Doc, first = false) {
     tree.build(null);
   } else {
     const st = doc.state;
-    viewer.units = st?.units ?? doc.loaded.unitHint ?? 1;
+    viewer.units = st?.units ?? unitsFor(doc.name, doc.loaded.unitHint);
     const view = viewer.view;
     if (viewer.userTex?.userData.h3borrowed) viewer.clearUserTexture();
     viewer.setModel(doc.loaded);
@@ -487,6 +489,7 @@ Object.assign(app, {
   setNearest: (v: boolean) => { viewer.setNearest(v); refresh(); },
   setUnits: (u: number) => { viewer.units = u; saveActive(); refresh(); },
   setTexRes: (r: number) => { viewer.texRes = r; refresh(); },
+  openSettings: (s?: Parameters<typeof toggleSettings>[0]) => toggleSettings(s),
 });
 
 // ------------------------------------------------------------------ layout: panels, drawers, splitters
@@ -660,7 +663,7 @@ function toggleHelp() {
     ['F / Home', 'Frame all'], ['Numpad 1 3 7', 'Front / right / top (Ctrl: opposite)'], ['Numpad 2 4 6 8 / 9', 'Orbit 15° / other side'], ['Numpad + −', 'Zoom'], ['Numpad .', 'Frame selection'], ['I / Shift+I', 'Isolate / show all'],
     ['Esc', 'Deselect, close menu'], ['H', 'Hide panels'], ['Ctrl+F', 'Filter objects'], ['Space', 'Play / pause'],
     [', .', 'Previous / next frame'], ['Shift+, Shift+.', 'First / last frame'], ['L', 'Loop animation'], ['Ctrl+= Ctrl+− Ctrl+0', 'UI scale'],
-    ['LMB / MMB', 'Orbit'], ['Shift+MMB', 'Pan'], ['Wheel / Ctrl+MMB', 'Zoom'], ['F1', 'This list'],
+    ['LMB / MMB', 'Orbit'], ['Shift+MMB', 'Pan'], ['Wheel / Ctrl+MMB', 'Zoom'], ['F1', 'This list'], ['Ctrl+,', 'Settings'],
   ];
   c.innerHTML = `<h3>Keyboard shortcuts<button class="b" ${tipAttr('Close', 'Esc')}>${ic('x')}</button></h3><div class="cols">` +
     keys.map(([k, t]) => `<div class="kr"><span class="kbd">${esc(k)}</span>${esc(t)}</div>`).join('') + '</div>';
@@ -668,6 +671,7 @@ function toggleHelp() {
   $('vp').appendChild(c);
 }
 $('btn-help').onclick = toggleHelp;
+$('btn-settings').onclick = () => toggleSettings();
 
 // ------------------------------------------------------------------ status bar
 function renderStatus() {
@@ -765,6 +769,7 @@ function applyZoom(k: number) {
   toast(`UI scale ${Math.round(zoom * 100)} %`, true);
 }
 if (platform.setZoom && zoom !== 1) platform.setZoom(zoom);
+initSettings({ getZoom: () => zoom, setZoom: platform.setZoom ? applyZoom : null, showKeys: () => { if (!document.getElementById('help')) toggleHelp(); } });
 
 // ------------------------------------------------------------------ refresh
 function refreshPanels() {
@@ -851,8 +856,10 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (e.key === 'F1') { e.preventDefault(); toggleHelp(); return; }
+  if (e.ctrlKey && e.key === ',') { e.preventDefault(); toggleSettings(); return; }
   if (e.key === 'Escape') {
     if (closeMenu()) return;
+    if (settingsOpen()) { closeSettings(); return; }
     const help = document.getElementById('help');
     if (help) { help.remove(); return; }
     if (active?.status === 'loading') { closeDoc(active); return; }
@@ -902,6 +909,7 @@ window.addEventListener('keydown', (e) => {
 });
 
 // ------------------------------------------------------------------ startup
+applyPrefs();
 renderFocus();
 renderTabs();
 refresh();

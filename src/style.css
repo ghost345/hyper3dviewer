@@ -365,6 +365,23 @@ input { font: inherit; }
 .help .kr { display: flex; align-items: center; gap: 8px; min-height: 22px; font-size: 12px; color: var(--h3d-text-2); }
 .help .kr .kbd { min-width: 64px; text-align: center; flex: none; }
 
+/* settings window */
+.settings { width: 600px; height: 440px; max-height: calc(100% - 32px); display: flex; flex-direction: column; z-index: 8; }
+.settings h3 { margin: 0; padding: 10px 10px 8px 14px; font-size: 13px; display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--h3d-border); }
+.settings h3 .i { width: 14px; height: 14px; }
+.settings h3 .sub { font-size: 11px; font-weight: 400; }
+.settings h3 .b { margin-left: auto; }
+.settings .sw { flex: 1; display: flex; min-height: 0; }
+.settings nav { width: 150px; flex: none; padding: 6px; display: flex; flex-direction: column; gap: 2px; border-right: 1px solid var(--h3d-border); }
+.settings nav .itab { flex: none; justify-content: flex-start; gap: 8px; padding: 0 8px; height: 28px; width: 100%; border-radius: 3px; border-bottom: 0; }
+.settings nav .itab.on { background: var(--h3d-control-hover); }
+.settings { background: rgb(37,37,37); box-shadow: 0 12px 40px rgba(0,0,0,.5); }
+.settings .sb .fr .lab { flex: 0 0 130px; width: 130px; }
+.settings .sb { flex: 1; overflow: auto; padding: 8px 12px 12px; }
+.settings .sb .sh { padding: 10px 0 2px; height: auto; }
+.settings .hint { font-size: 11px; color: var(--h3d-text-3); padding: 2px 0 6px; line-height: 1.4; }
+.settings footer { padding: 8px 12px; border-top: 1px solid var(--h3d-border); display: flex; justify-content: flex-end; }
+
 /* ------------------------------------------------------------------ status bar */
 .st { height: var(--h3d-statusbar-h); display: flex; align-items: center; gap: 6px; padding: 0 4px 0 12px; color: var(--h3d-text-2); white-space: nowrap; background: var(--h3d-bar);
   border-top: 1px solid var(--h3d-border); min-width: 0; font-family: var(--h3d-font-mono); font-size: 12px; overflow: hidden; }

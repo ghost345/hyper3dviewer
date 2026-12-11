@@ -40,6 +40,7 @@ An image dropped onto a texture row in the Inspector replaces that texture; drop
 | Numpad 2 / 4 / 6 / 8, 9 | Orbit by 15°, jump to the other side |
 | Numpad + / − | Zoom |
 | Numpad . | Frame selection |
+| Ctrl+, | Settings (defaults: viewport, textures, units per format, light & AO, navigation) |
 | G | Floor grid |
 | F / Home | Frame all |
 | H | Hide panels |

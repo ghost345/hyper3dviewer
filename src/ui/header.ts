@@ -4,7 +4,7 @@
  */
 import { HDRIS } from '../viewer';
 import { TexMode } from '../shaderPatch';
-import { $, ic, esc, openMenu, el, slider, type MenuItem } from './dom';
+import { $, ic, esc, openMenu, el, type MenuItem } from './dom';
 import { app, ui } from './state';
 
 export const MODES: [number, string, string][] = [
@@ -104,19 +104,13 @@ export function overlaysMenu(anchor: HTMLElement, withToggles = false) {
     for (const o of overlays()) items.push({ label: o.label, html: ovIcon(o), key: o.key, checked: o.on, keepOpen: true, onClick: o.toggle });
     items.push({ sep: true });
   }
-  const ins = app.viewer.inspect;
-  if (!uv && (ins.normals || ins.tangents)) {
-    const v = app.viewer;
-    items.push({ head: ins.normals && ins.tangents ? 'Normals and tangents' : ins.normals ? 'Normals' : 'Tangents' },
-      { el: slider({ label: 'Length', min: 0.1, max: 5, step: 0.1, value: v.helperScale, fmtv: (x) => x.toFixed(1) + '×', onInput: (x) => v.setHelperScale(x) }) },
-      { sep: true });
-  }
   items.push({ head: 'Viewport' });
   if (!uv) {
     items.push({ label: 'Floor grid', icon: 'o_grid', key: 'G', checked: ui.grid, keepOpen: true, onClick: () => app.setGrid(!ui.grid) },
       { label: 'Navigation gizmo', icon: 'o_gizmo', checked: ui.gizmo, keepOpen: true, onClick: () => app.setGizmo(!ui.gizmo) });
   }
   items.push({ label: 'Legends', icon: 'info', checked: ui.legends, keepOpen: true, onClick: () => { ui.legends = !ui.legends; app.refresh(); } });
+  items.push({ sep: true }, { label: 'Defaults and normals length…', icon: 'settings', key: 'Ctrl+,', onClick: () => app.openSettings('viewport') });
   openMenu(anchor, items, { width: withToggles ? 260 : 200 });
 }
 

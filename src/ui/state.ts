@@ -41,6 +41,7 @@ export interface App {
   setNearest(v: boolean): void;
   setUnits(u: number): void;
   setTexRes(r: number): void;
+  openSettings(section?: 'viewport' | 'textures' | 'units' | 'light' | 'interface'): void;
 }
 
 export const app = {} as App;
