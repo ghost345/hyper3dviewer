@@ -162,6 +162,13 @@ export class Viewer {
     this.plane.matrixAutoUpdate = false;
     this.plane.frustumCulled = false;
     this.plane.userData.h3helper = true;
+    // Drawn first as a pure background (no depth): the morphing mesh never cuts through it.
+    // (opaque pass so it comes before the meshes; custom blending keeps texture alpha over the checker)
+    pm.transparent = false;
+    pm.blending = THREE.CustomBlending;
+    pm.depthTest = false;
+    pm.depthWrite = false;
+    this.plane.renderOrder = -10;
     this.scene.add(this.plane);
     // checkerboard backdrop shows texture alpha
     const bg = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).translate(0.5, 0.5, 0), new THREE.ShaderMaterial({
@@ -170,6 +177,9 @@ export class Viewer {
       uniforms: { uAsp: { value: new THREE.Vector2(1, 1) } },
     }));
     bg.position.z = -1;
+    bg.renderOrder = -11;
+    (bg.material as THREE.ShaderMaterial).depthTest = false;
+    (bg.material as THREE.ShaderMaterial).depthWrite = false;
     bg.frustumCulled = false;
     bg.userData.h3helper = true;
     this.plane.add(bg);

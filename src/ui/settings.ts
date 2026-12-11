@@ -201,7 +201,7 @@ const BODY: Record<Section, (b: HTMLElement) => void> = {
       note('Most files do not say which convention their normal maps use. Pick the one your pipeline uses; Flip normal Y in the Material tab still overrides it per file.'),
       head('UV diagnostics'),
       ddRow('Density resolution', prefs.texRes + ' px', [512, 1024, 2048, 4096, 8192].map((r) => [r + ' px', () => set('texRes', r, () => { v.texRes = r; }, true), r === prefs.texRes])),
-      ddRow('Checker scale', String(prefs.checkerScale), [1, 2, 4, 8, 16, 32, 64].map((r) => [String(r), () => set('checkerScale', r, () => v.setCheckerScale(r), true), r === prefs.checkerScale])),
+      ddRow('Checker scale', String(prefs.checkerScale), [4, 8, 16, 32, 64, 128].map((r) => [String(r), () => set('checkerScale', r, () => v.setCheckerScale(r), true), r === prefs.checkerScale])),
       ddRow('Distortion red at', prefs.distMax + '×', [1.5, 2, 3, 4].map((r) => [r + '×', () => set('distMax', r, () => v.setDistMax(r), true), r === prefs.distMax])),
     );
   },

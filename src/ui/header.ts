@@ -20,7 +20,7 @@ export const MATVIEWS: [number, string][] = [
 ];
 export const UNITS: [number, string, string][] = [[1, 'm', 'meters'], [0.01, 'cm', 'centimeters'], [0.001, 'mm', 'millimeters'], [0.0254, 'in', 'inches']];
 export const RESOLUTIONS = [512, 1024, 2048, 4096, 8192];
-const CHECKER_SCALES = [1, 2, 4, 8, 16, 32, 64];
+const CHECKER_SCALES = [4, 8, 16, 32, 64, 128];
 const DIST_MAX = [1.5, 2, 3, 4];
 const CHANNELS = ['RGB', 'R', 'G', 'B', 'A'];
 
