@@ -36,6 +36,18 @@ jobs:
       - name: Build Explorer thumbnail DLL
         run: cargo build --release --lib --manifest-path thumbs/Cargo.toml
 
+      - name: Take the version from the release tag
+        if: github.event_name == 'release'
+        shell: pwsh
+        run: |
+          # v0.3.0 -> 0.3.0 in tauri.conf.json, so the exe, installer and MSI carry the release's number
+          $v = "${{ github.event.release.tag_name }}" -replace '^v', ''
+          if ($v -notmatch '^\d+\.\d+\.\d+$') { throw "Release tag must look like v1.2.3, got '$v'" }
+          $conf = Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json
+          $conf.version = $v
+          $conf | ConvertTo-Json -Depth 100 | Set-Content src-tauri/tauri.conf.json -Encoding utf8
+          Write-Host "Version $v"
+
       - name: Build app
         run: npx tauri build
 
