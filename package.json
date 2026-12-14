@@ -1,6 +1,6 @@
 {
   "name": "hyper3dviewer",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Fast multi-format 3D viewer",
   "license": "GPL-3.0-only",
   "scripts": {
