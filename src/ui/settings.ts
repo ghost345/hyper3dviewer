@@ -68,6 +68,7 @@ const save = () => localStorage.setItem('h3.prefs', JSON.stringify(prefs));
 export function unitsFor(name: string, hint?: number): number {
   const ext = name.toLowerCase().split('.').pop() ?? '';
   if (['gltf', 'glb', 'vrm', 'usd', 'usda', 'usdc', 'usdz'].includes(ext)) return hint ?? 1;
+  if ((ext === 'dwg' || ext === 'dxf') && hint) return hint; // $INSUNITS
   const g = UNIT_GROUPS.find((x) => x[2].includes(ext));
   return prefs.units[g ? g[0] : 'other'] ?? hint ?? 1;
 }

@@ -20,7 +20,7 @@ export interface Loaded {
 export const MODEL_EXTS = [
   'gltf', 'glb', 'fbx', 'obj', 'stl', 'ply', 'dae', '3ds', 'usd', 'usda', 'usdc', 'usdz', '3mf', 'wrl', 'vrml',
   'vtk', 'vtp', 'pcd', 'xyz', 'pts', 'drc', '3dm', 'lwo', 'amf', 'gcode', 'kmz', 'md2', 'vox', 'off', 'bvh',
-  'step', 'stp', 'iges', 'igs', 'brep', 'brp',
+  'step', 'stp', 'iges', 'igs', 'brep', 'brp', 'dwg', 'sat', 'sab',
   'splat', 'spz', 'ksplat', 'sog',
   // via assimp
   'x', 'ase', 'ms3d', 'b3d', 'lws', 'ac', 'ac3d', 'cob', 'csm', 'dxf', 'hmp', 'irr', 'irrmesh', 'lxo', 'md3', 'md5mesh',
@@ -154,6 +154,10 @@ async function loadOCCT(src: Source, ext: string): Promise<Raw> {
   // STEP/IGES are millimeters: left as is, the file-units setting (default mm) gives the real size
   return { root: group, clips: [] };
 }
+
+/** earcut with holes, for the DWG/ACIS tessellator */
+const triangulate = (contour: { x: number; y: number }[], holes: { x: number; y: number }[][]) =>
+  THREE.ShapeUtils.triangulateShape(contour.map((p) => new THREE.Vector2(p.x, p.y)), holes.map((h) => h.map((p) => new THREE.Vector2(p.x, p.y))));
 
 async function loadAssimp(src: Source, mgr: THREE.LoadingManager, renderer: THREE.WebGLRenderer): Promise<Raw> {
   const w = window as any;
@@ -428,6 +432,37 @@ async function loadRaw(src: Source, renderer: THREE.WebGLRenderer, mgr: THREE.Lo
     }
     case 'step': case 'stp': case 'iges': case 'igs': case 'brep': case 'brp':
       return loadOCCT(src, ext);
+    case 'dwg': case 'dxf': {
+      const { loadDWG } = await import('./dwg/dwg');
+      const data = new Uint8Array(await bytes(url));
+      try {
+        const r = await loadDWG(data, undefined, triangulate, ext === 'dxf');
+        if (Object.keys(r.stats).length) console.info(ext.toUpperCase(), src.name, r.stats);
+        return { root: r.root, clips: [], unitHint: r.unitHint };
+      } catch (e) {
+        if (ext !== 'dxf') throw e;
+        console.warn('LibreDWG could not read the DXF, trying Assimp:', e);
+        return loadAssimp(src, mgr, renderer);
+      }
+    }
+    case 'sat': case 'sab': {
+      // bare ACIS files (the solid modeler behind DWG 3D solids)
+      const { acisToMesh } = await import('./dwg/acis');
+      const raw = new Uint8Array(await bytes(url));
+      const text = ext === 'sat' && raw[0] !== 0x41 /* 'A'SM/ACIS BinaryFile */;
+      const m = acisToMesh(text ? new TextDecoder('latin1').decode(raw) : raw, triangulate);
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(m.pos, 3));
+      geo.setAttribute('normal', new THREE.Float32BufferAttribute(m.nrm, 3));
+      geo.setIndex(m.idx);
+      const mesh = new THREE.Mesh(geo, stdMat());
+      mesh.name = src.name.replace(/\.[^.]+$/, '');
+      const root = new THREE.Group();
+      root.name = src.name;
+      root.rotation.x = -Math.PI / 2; // ACIS models are Z-up
+      root.add(mesh);
+      return { root, clips: [] };
+    }
     default:
       void J;
       return loadAssimp(src, mgr, renderer);
