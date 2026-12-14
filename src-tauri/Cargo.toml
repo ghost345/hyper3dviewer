@@ -2,6 +2,7 @@
 name = "hyper3dviewer"
 version = "0.1.0"
 description = "Fast multi-format 3D viewer"
+license = "GPL-3.0-only"
 edition = "2021"
 
 [lib]

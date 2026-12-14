@@ -2,6 +2,7 @@
   "name": "hyper3dviewer",
   "version": "0.1.0",
   "description": "Fast multi-format 3D viewer",
+  "license": "GPL-3.0-only",
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
@@ -11,6 +12,7 @@
     "prebuild": "node scripts/copy-libs.mjs"
   },
   "dependencies": {
+    "@mlightcad/libredwg-web": "^0.9.11",
     "@sparkjsdev/spark": "^2.4.0",
     "@tauri-apps/api": "^2.13.0",
     "@tauri-apps/plugin-dialog": "^2.9.0",

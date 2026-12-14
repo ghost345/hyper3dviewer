@@ -17,7 +17,7 @@ Windows may warn that the app is from an unknown publisher, since the exe is not
 ## Features
 
 - **Model formats:** glTF/GLB, FBX, OBJ+MTL, STL, PLY, DAE, 3DS, USD/USDA/USDC/USDZ, 3MF, VRML, VTK/VTP, PCD, XYZ, DRC, 3DM, LWO, AMF, OFF, BVH, G-code, KMZ, MD2, VOX;
-  STEP/IGES/BREP (OCCT, WASM); Gaussian splats (.ply/.splat/.spz/.ksplat, Spark); everything else (.x, .ase, .ms3d, .b3d, .dxf, older .blend…) through Assimp (WASM).
+  STEP/IGES/BREP (OCCT, WASM); AutoCAD DWG and DXF with 3D content (LibreDWG, WASM, see below); ACIS .sat/.sab; Gaussian splats (.ply/.splat/.spz/.ksplat, Spark); everything else (.x, .ase, .ms3d, .b3d, older .blend…) through Assimp (WASM).
   Heavy modules load only when needed, so the window opens instantly.
 - **Image formats:** PNG, JPG, WEBP, AVIF, BMP, TGA, TIFF, HDR, EXR, DDS, KTX2.
 - **Textures:** on the model and in the UV view (texture under the layout; without a model, just the image with pan/zoom and a checkerboard for alpha), RGB/R/G/B/A channels, pixelated (unfiltered) mode.
@@ -35,6 +35,16 @@ Windows may warn that the app is from an unknown publisher, since the exe is not
 
 Blender-style navigation: MMB orbit, Shift+MMB pan, wheel zoom, axis gizmo and pan/zoom buttons in the viewport corner.
 An image dropped onto a texture row in the Inspector replaces that texture; dropped onto the model it asks for the material slot (base color, normal, roughness, metallic, AO, emissive, opacity, bump) for the selected object or all materials.
+
+## DWG and DXF
+
+DWG (R13 to AutoCAD 2018+ files) and DXF are read with [LibreDWG](https://www.gnu.org/software/libredwg/) compiled to WebAssembly ([@mlightcad/libredwg-web](https://github.com/mlightcad/libredwg-web)); a DXF LibreDWG can't read falls back to Assimp.
+
+- **3D solids, regions and surfaces** (3DSOLID, REGION, SURFACE, BODY) are ACIS B-rep data. There is no open ACIS kernel, so the viewer has its own tessellator (`src/dwg/acis.ts`) for SAT and SAB data: faces on planes, cylinders and cones, spheres, tori and NURBS surfaces (exact ones, and the NURBS approximation ACIS stores with blends such as fillets), trimmed by their edges (lines, arcs/ellipses, NURBS curves). A face on a procedural surface without NURBS data (a swept thread, for example) is drawn as a flat patch over its edges.
+- **Meshes:** MESH (the control mesh; smoothing levels are not applied), 3DFACE, polyface and polygon meshes, SOLID/TRACE.
+- **Lines:** LINE, ARC, CIRCLE, ELLIPSE, SPLINE, polylines (with bulges), in their object coordinate systems.
+- Blocks (INSERT, including arrays) are expanded; each layer is a group in the Scene tree; colors follow BYLAYER/BYBLOCK; layers that are off or frozen and paper space are skipped. Text, dimensions, hatches, images, xrefs and proxy objects (Civil 3D, Plant 3D…) are not shown.
+- The drawing's $INSUNITS sets the file units; Z-up is turned to the viewer's Y-up.
 
 ## Hotkeys
 
@@ -80,7 +90,11 @@ npx tauri build        # installer in src-tauri/target/release/bundle
 
 The Windows build (.exe, NSIS and MSI) runs in GitHub Actions on every push to `main`; the artifact `Hyper3DViewer-windows` is on the Actions tab. Publishing a release on GitHub (tag `v*`) builds the app and attaches `Hyper3DViewer-win64.zip` (portable exe), `Hyper3DViewer-setup-x64.exe` (NSIS) and the MSI to it; the download links above always point to the latest release.
 
-HDRIs: Poly Haven (CC0). Third-party libraries: three.js (MIT), three-mesh-bvh (MIT), Spark (MIT), occt-import-js (LGPL-2.1), assimpjs (BSD-3), rhino3dm (MIT).
+HDRIs: Poly Haven (CC0). Third-party libraries: three.js (MIT), three-mesh-bvh (MIT), Spark (MIT), occt-import-js (LGPL-2.1), assimpjs (BSD-3), rhino3dm (MIT), LibreDWG / @mlightcad/libredwg-web (GPL-3.0).
+
+## License
+
+Hyper3DViewer is free software under the [GNU General Public License v3.0](LICENSE) (it includes LibreDWG, which is GPL-3.0).
 
 ## Web version
 
