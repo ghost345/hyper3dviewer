@@ -52,7 +52,7 @@ export const MatView = { Off: 0, BaseColor: 1, Roughness: 2, Metallic: 3, Normal
  * - a dark band on surfaces facing down;
  * - a broad, soft, pinkish highlight around the view axis;
  * - mild screen-space curvature, so creases darken and ridges catch light at any distance.
- * Ghost: Fresnel transparency, faces turned to the camera fade out and silhouettes stay solid.
+ * Ghost: white, with Fresnel transparency: faces turned to the camera fade out and silhouettes stay solid.
  */
 const CLAY = /* glsl */ `
 #if defined( H3_NORMAL ) && defined( H3_VIEWPOS )
@@ -73,10 +73,10 @@ if ( uTexMode == 6 && uMatView == 0 && uMorph < 0.001 ) {
   col *= clamp( 1.0 + 1.6 * clamp( curv, -0.4, 0.4 ), 0.5, 1.4 );
   float alpha = 1.0;
   if ( uClayGhost == 1 ) {
-    // silhouettes glow a little, so the outline reads against a dark background
+    // white, softly shaded; silhouettes glow so the outline reads against a dark background
     float f = 1.0 - abs( dot( cn, cv ) );
     alpha = clamp( 0.06 + 1.1 * f * f, 0.0, 1.0 );
-    col = mix( max( col, base * 0.35 ), base * 1.5 + 0.01, f * f );
+    col = mix( vec3( 0.18 + 0.3 * d ), vec3( 0.85 ), f * f ) + 0.12 * sp;
   }
   gl_FragColor = linearToOutputTexel( vec4( col, alpha ) );
 }
