@@ -159,6 +159,9 @@ function contextControls(): HTMLElement[] {
     });
     return [chip, s];
   }
+  if (m === TexMode.Clay && v.view === 'model') {
+    return [btn('b' + (v.clayGhost ? ' on' : ''), ic('ghost'), 'Ghost: see-through, solid silhouettes', 'X', () => { v.setClayGhost(!v.clayGhost); app.refresh(); })];
+  }
   if (m === TexMode.Distortion) {
     return [lb('Red at'), dd(v.distMax + '×', 'Stretch shown red', (e) => pickMenu(e.currentTarget as HTMLElement, 'Red at stretch', DIST_MAX, v.distMax, (x) => x + '×', (x) => v.setDistMax(x)), 'dd m')];
   }

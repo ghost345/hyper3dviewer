@@ -58,6 +58,7 @@ DWG (R13 to AutoCAD 2018+ files) and DXF are read with [LibreDWG](https://www.gn
 | 1–8 (top row) | Material / Checker / UV gradient / UDIM / Density / Clay / Distortion / Custom |
 | W | Wireframe on the model |
 | Shift+Z | See-through wireframe display |
+| X | Clay ghost mode (Fresnel see-through, solid silhouettes) |
 | Numpad 1 / 3 / 7 (+Ctrl) | Front / right / top view (opposite side) |
 | Numpad 2 / 4 / 6 / 8, 9 | Orbit by 15°, jump to the other side |
 | Numpad 5 | Perspective / orthographic |

@@ -6,7 +6,9 @@ import * as THREE from 'three';
  */
 export const U = {
   uMorph: { value: 0 },
-  uClayColor: { value: new THREE.Color().setRGB(0.7, 0.42, 0.33, THREE.SRGBColorSpace) },
+  // lit-side colour of the clay (linear); default = ZBrush red wax
+  uClayColor: { value: new THREE.Color(0.2745, 0.1243, 0.0985) },
+  uClayGhost: { value: 0 },
 
   uUVOrigin: { value: new THREE.Vector3() },
   uUVRight: { value: new THREE.Vector3(1, 0, 0) },
@@ -41,10 +43,16 @@ export const TexMode = {
 export const MatView = { Off: 0, BaseColor: 1, Roughness: 2, Metallic: 3, Normal: 4, AO: 5, Emissive: 6, Alpha: 7, UV: 8, TangentNormal: 9 } as const;
 
 /**
- * Clay: a sculpting look in the spirit of ZBrush matcaps and 3ds Max clay. Lights are fixed to
- * the camera (like a matcap), so the environment and exposure do not change it: wrapped key
- * light, soft fill, waxy sheen, rim, and screen-space curvature that darkens cavities and lifts
- * edges, so sculpted detail reads at any distance.
+ * Clay: the look of ZBrush's default red wax MatCap. Like a matcap, the shading is a function of
+ * the view-space normal only, so the environment and exposure do not change it. The terms were
+ * fitted to a ZBrush render of a sphere (about 8/255 RMS error):
+ * - a wrapped key light from the front, slightly above;
+ * - wax tint: shadowed areas are not just darker but more saturated (base^(1 + 3.75 * shadow)),
+ *   which gives the deep red falloff towards the edges;
+ * - a dark band on surfaces facing down;
+ * - a broad, soft, pinkish highlight around the view axis;
+ * - mild screen-space curvature, so creases darken and ridges catch light at any distance.
+ * Ghost: Fresnel transparency, faces turned to the camera fade out and silhouettes stay solid.
  */
 const CLAY = /* glsl */ `
 #if defined( H3_NORMAL ) && defined( H3_VIEWPOS )
@@ -52,25 +60,25 @@ if ( uTexMode == 6 && uMatView == 0 && uMorph < 0.001 ) {
   vec3 cn = normalize( normal );
   vec3 cv = normalize( vViewPosition );
   vec3 cp = - vViewPosition;
-  vec3 L1 = normalize( vec3( -0.65, 0.75, 0.35 ) );
-  vec3 L2 = normalize( vec3( 0.8, -0.1, 0.35 ) );
-  float key = max( ( dot( cn, L1 ) + 0.15 ) / 1.15, 0.0 );
-  key = key * key * ( 3.0 - 2.0 * key );
-  float fill = max( dot( cn, L2 ), 0.0 );
-  float top = 0.5 + 0.5 * cn.y;
   vec3 base = uClayColor;
-  // shadow side keeps a little warm bounce, like wax
-  vec3 col = base * ( 0.02 + 0.04 * top + 0.85 * key + 0.10 * fill + 0.08 * max( cn.z, 0.0 ) ) + base * base * 0.05;
-  vec3 hv = normalize( L1 + cv );
-  float nh = max( dot( cn, hv ), 0.0 );
-  col += vec3( 0.35 ) * pow( nh, 56.0 ) + mix( base, vec3( 1.0 ), 0.5 ) * 0.10 * pow( nh, 8.0 );
-  float rim = pow( 1.0 - max( dot( cn, cv ), 0.0 ), 4.0 );
-  col += mix( base, vec3( 1.0 ), 0.3 ) * 0.18 * rim * ( 0.4 + 0.6 * top );
+  vec3 tint = base / max( max( base.r, base.g ), max( base.b, 1e-4 ) );
+  float d = clamp( ( dot( cn, vec3( 0.0508, 0.4616, 0.8856 ) ) + 0.2 ) / 1.2, 0.0, 1.0 );
+  vec3 col = base * ( 0.1 + 0.9 * d ) * pow( tint, vec3( 3.75 * ( 1.0 - d ) ) );
+  col *= smoothstep( -1.03, -0.73, cn.y );
+  float sp = pow( max( dot( cn, vec3( 0.034, 0.1257, 0.9915 ) ), 0.0 ), 32.0 );
+  col += 0.15 * mix( tint, vec3( 1.0, 0.3, 0.65 ), 0.5 ) * sp;
   vec3 dpx = dFdx( cp ), dpy = dFdy( cp );
   float den = max( dot( dpx, dpx ) + dot( dpy, dpy ), 1e-24 );
   float curv = ( dot( dFdx( cn ), dpx ) + dot( dFdy( cn ), dpy ) ) / sqrt( den );
-  col *= clamp( 1.0 + 2.8 * clamp( curv, -0.4, 0.4 ), 0.3, 1.5 );
-  gl_FragColor = linearToOutputTexel( vec4( col, 1.0 ) );
+  col *= clamp( 1.0 + 1.6 * clamp( curv, -0.4, 0.4 ), 0.5, 1.4 );
+  float alpha = 1.0;
+  if ( uClayGhost == 1 ) {
+    // silhouettes glow a little, so the outline reads against a dark background
+    float f = 1.0 - abs( dot( cn, cv ) );
+    alpha = clamp( 0.06 + 1.1 * f * f, 0.0, 1.0 );
+    col = mix( max( col, base * 0.35 ), base * 1.5 + 0.01, f * f );
+  }
+  gl_FragColor = linearToOutputTexel( vec4( col, alpha ) );
 }
 #endif
 `;
@@ -161,6 +169,7 @@ transformedNormal = normalize( mix( transformedNormal, ( viewMatrix * vec4( uUVN
 const FRAG_HEAD = /* glsl */ `
 uniform int uTexMode;
 uniform vec3 uClayColor;
+uniform int uClayGhost;
 uniform float uCheckerScale;
 uniform sampler2D uUserTex;
 uniform sampler2D uLabels;
@@ -265,7 +274,7 @@ vec3 h3tex( vec2 uv, inout float alpha ) {
     alpha *= t.a;
     return t.rgb;
   }
-  return h3lin( vec3( 0.72, 0.47, 0.34 ) ); // clay: warm terracotta
+  return uClayColor; // clay
 }
 `;
 
