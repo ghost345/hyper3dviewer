@@ -748,7 +748,7 @@ function toggleHelp() {
   c.id = 'help';
   const keys: [string, string][] = [
     ['Ctrl+O', 'Open file'], ['Ctrl+W', 'Close tab'], ['Ctrl+Tab', 'Next tab'], ['← → PgUp PgDn', 'Previous / next file in folder'],
-    ['M / U', 'Model / UV view'], ['1–8', 'Texture modes'], ['Shift+Z', 'See-through wireframe'], ['W', 'Wireframe on model'],
+    ['M / U', 'Model / UV view'], ['1–8', 'Texture modes'], ['Shift+Z', 'See-through wireframe'], ['W', 'Wireframe on model'], ['X', 'Clay ghost mode'],
     ['V', 'Faces in UV view'], ['N', 'Pixelated texture filtering'], ['O', 'AO off / SSAO / RTAO'], ['G', 'Floor grid'],
     ['F / Home', 'Frame all'], ['Numpad 1 3 7', 'Front / right / top (Ctrl: opposite)'], ['Numpad 2 4 6 8 / 9', 'Orbit 15° / other side'], ['Numpad 5', 'Perspective / orthographic'], ['Numpad + −', 'Zoom'], ['Numpad .', 'Frame selection'], ['I / Shift+I', 'Isolate / show all'],
     ['Esc', 'Deselect, close menu'], ['H', 'Hide panels'], ['Ctrl+F', 'Filter objects'], ['Space', 'Play / pause'],
@@ -1017,6 +1017,7 @@ window.addEventListener('keydown', (e) => {
   else if (k === 'f') viewer.frame();
   else if (k === 'w') { if (viewer.view === 'model') { viewer.setWire(!viewer.wireOnModel, viewer.wireInUV); refresh(); } }
   else if (k === 'g') app.setGrid(!ui.grid);
+  else if (k === 'x') { if (viewer.texMode === TexMode.Clay && viewer.view === 'model') { viewer.setClayGhost(!viewer.clayGhost); refresh(); } }
   else if (k === 'l') { if (viewer.action) viewer.setLoop(!viewer.loop); }
   else if (k === 'h') { layout.hidden = !layout.hidden; if (layout.hidden) layout.drawer = null; applyLayout(); $('legs').hidden = layout.hidden; }
   else if (k === 'i') { if (e.shiftKey) tree.showAll(); else tree.isolateSelected(); }

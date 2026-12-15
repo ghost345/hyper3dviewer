@@ -256,7 +256,7 @@ export class Viewer {
   get aoProgress(): number { return this.ao && this.aoMode === 'rt' ? this.ao.rtProgress : -1; }
   get aoFailed(): boolean { return !!this.ao?.rtFailed; }
   /** AO is drawn only in the shaded model view. */
-  get aoApplies(): boolean { return U.uMorph.value === 0 && !this.wireDisplay; }
+  get aoApplies(): boolean { return U.uMorph.value === 0 && !this.wireDisplay && !this.ghostActive; }
 
   /** Empties the viewport (no model shown); open models stay in memory. */
   clear() {
@@ -272,6 +272,7 @@ export class Viewer {
   get aoStatus(): string {
     if (this.aoMode === 'off' || !this.ao) return '';
     if (U.uMorph.value !== 0 || this.wireDisplay) return 'AO: model view only';
+    if (this.ghostActive) return 'AO: off in ghost mode';
     if (this.aoMode === 'ssao') return 'SSAO';
     if (this.ao.rtFailed) return 'RTAO not supported on this GPU';
     const p = this.ao.rtProgress;
@@ -329,6 +330,7 @@ export class Viewer {
     else { this.action = r.action; this.playing = r.playing; }
     if (first || opts.frame) this.frame();
     else this.setGrid(this.bounds().getBoundingSphere(new THREE.Sphere()).radius, this.bounds().min.y);
+    this.applyGhost();
     this.selected.clear();
     this.selObject = null;
     this.applyFaceVis();
@@ -1069,6 +1071,7 @@ export class Viewer {
     if (v === prev && !instant) return;
     if (prev === 'uv' && (v !== 'uv' || instant)) this.leaveUV();
     this.view = v;
+    this.applyGhost(); // off before the UV morph saves and changes the material sides
     if (v === 'uv') {
       this.enterUV();
       this.startMorph(1, instant);
@@ -1237,6 +1240,7 @@ export class Viewer {
     this.texMode = m;
     U.uTexMode.value = m;
     U.uMatView.value = m === TexMode.Material ? this.matView : 0;
+    this.applyGhost();
     this.updateBackdrop();
     this.dirty = true;
     this.onChange();
@@ -1272,6 +1276,45 @@ export class Viewer {
     this.checkerScale = v;
     U.uCheckerScale.value = v;
     this.dirty = true;
+  }
+
+  /** Clay ghost mode: Fresnel transparency (see CLAY in shaderPatch.ts). */
+  clayGhost = false;
+  setClayGhost(v: boolean) {
+    this.clayGhost = v;
+    this.applyGhost();
+    this.dirty = true;
+    this.onChange();
+  }
+
+  /** Ghost is drawn in the Clay mode of the 3D view only, not during or after the UV morph. */
+  get ghostActive(): boolean {
+    return this.clayGhost && this.texMode === TexMode.Clay && this.view === 'model' && U.uMorph.value === 0;
+  }
+
+  /** Makes surfaces see-through (blended, no depth writes, both sides) while ghost is active. */
+  private applyGhost() {
+    const on = this.ghostActive;
+    U.uClayGhost.value = on ? 1 : 0;
+    for (const m of this.meshes) {
+      const mats = Array.isArray(m.material) ? m.material : [m.material];
+      for (const mat of mats) {
+        const saved = mat.userData.h3ghost;
+        if (on && !saved) {
+          mat.userData.h3ghost = { transparent: mat.transparent, depthWrite: mat.depthWrite, side: mat.side };
+          mat.transparent = true;
+          mat.depthWrite = false;
+          mat.side = THREE.DoubleSide;
+          mat.needsUpdate = true;
+        } else if (!on && saved) {
+          mat.transparent = saved.transparent;
+          mat.depthWrite = saved.depthWrite;
+          mat.side = saved.side;
+          delete mat.userData.h3ghost;
+          mat.needsUpdate = true;
+        }
+      }
+    }
   }
 
   setWire(onModel: boolean, inUV: boolean) {
@@ -1601,6 +1644,7 @@ export class Viewer {
         U.uMorph.value = this.morphTo;
         if (this.morphTo === 0) this.setDoubleSided(false);
         this.applyFaceVis();
+        this.applyGhost();
       }
       (this.udimLines.material as THREE.LineBasicMaterial).opacity = 0.5 * U.uMorph.value;
       this.updateWireVis();
@@ -1622,7 +1666,7 @@ export class Viewer {
       busy = true;
     }
     if (this.loaded?.splat) busy = true;
-    const ao = this.ao && this.aoMode !== 'off' && U.uMorph.value === 0 && !this.wireDisplay && !this.loaded?.splat && this.meshes.length ? this.ao : null;
+    const ao = this.ao && this.aoMode !== 'off' && this.aoApplies && !this.loaded?.splat && this.meshes.length ? this.ao : null;
     const changed = busy || this.dirty;
     if (changed || ao?.accumulating) {
       const r = this.renderer;
